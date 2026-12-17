@@ -1,69 +1,85 @@
-# DriftGuard
+# DriftGuard: keeps Delta's algo traders trading, and trading more
 
-**A risk guard for algo traders on Delta Exchange.** It notices when a strategy stops behaving like its backtest, and
-resizes, hedges or blocks orders before one bad week wipes out the account.
+**More traders who stay, more volume, more fees for Delta Exchange.** DriftGuard sits inside Delta's algo flow. It spots when a
+trader's strategy stops behaving like its backtest, and prepares a resize, hedge or block order *before* one bad week blows up
+the account. A blown-up trader usually leaves the exchange. A guarded trader keeps trading, and keeps paying fees.
 
-Live app: https://driftguard-iitb.streamlit.app · Delta Exchange × Techfest IIT Bombay 2026, Round 2
-Prices come from Delta's public endpoints (guidelines Fix 1). Reading the Demo account and Send use our API key, which Delta only accepts from a whitelisted Indian IP, so we show those live from the team laptop.
+**Hedge first, cut last.** When drift is detected, DriftGuard's first suggestion is to keep the trader's position and add a
+protective option from Delta's live option chain: the trader stays in the market and is protected, and Delta keeps the futures
+volume and earns an extra options trade. Cutting size is only the fallback when the hedge is too expensive. DriftGuard never
+suggests more leverage or more money.
 
-## The problem
-Retail algo traders run strategies with leverage. When the market changes ("drift"), the bot keeps trading as before.
-One bad week liquidates the account or loses 50%+, and most of those traders leave the exchange.
+- **Live app (no install):** https://driftguard-iitb.streamlit.app
+- **Code:** https://github.com/adijayaraj16-pro/driftguard-delta-exchange
+- Delta Exchange × Techfest IIT Bombay 2026, Round 2 · Team: Sarukesh, Kishore Varma V, Syed Ashfaq, Aditya Jayaraj (R.M.K. Engineering College)
 
-## The journey (tab 🟢 Live journey, real Delta data only)
-Two ways in, like Delta's Algo Builder: **🛠 Build your strategy** (type Futures or Options, steps 1–8) or **📥 Import your strategy** (load a strategy file, steps 2–8). Any built strategy can be exported as a file.
-1. **Build**: the trader sets the strategy rules: direction, leverage, stop, size, max trades/day, max daily loss.
-2. **Feedback**: warnings such as "liquidation comes before your stop-loss".
-3. **Passport**: what "normal" looks like for this strategy, on recent real Delta prices.
-4. **Crash test**: replay through the worst real Delta weeks of 2024–2026.
-5. **Paper run**: the strategy on real Delta prices with pretend money.
+## 1. Value for Delta (tab 💰 Value for Delta, computed live in the app, every input editable)
+Same strategy, same real crash weeks from Delta's own trade data (2024–2026), run without and with DriftGuard.
+Example: aggressive preset, 1,000 algo traders, 300k USD volume per trader per month, taker fee 0.05%.
+
+| Metric | Without DriftGuard | With DriftGuard |
+|---|---|---|
+| Blow-ups per crash week (liquidation or 50%+ loss) | 25% | 0% |
+| Accounts saved per year | – | **≈ 369** |
+| Traders kept (if 70% of blown-up traders quit) | – | **247** |
+| Extra trading volume per year | – | **+347M USD** |
+| Extra fee revenue per year | 1.58M USD | **1.75M USD (+173k, +11%)** |
+
+These numbers use the cautious fallback (size cut) and are **net** of the smaller size. Hedge-first only adds options fees on top (not yet computed).
+**Sensitivity:** if only 50% of blown-up traders quit, +6.8%; 30% → +2.9%; break-even is around 15–20%.
+These are estimates, not guarantees. **Proposed next step for Delta:** an A/B test on AlgoHub users with Delta's real churn data.
+
+**Why Delta can ship it:** Python, one guarded order path (`dashboard/dg/order_send.py`), no database, no new infrastructure.
+It uses only Delta's own APIs and Trade Data. It fits next to Algo Builder (same strategy fields; strategies import/export as a file).
+Similar guard rails already exist at Indian brokers (for example Zerodha's kill switch and Nudges).
+
+## 2. The trader journey (tab 🟢 Live journey, real Delta data only)
+Start with **🛠 Build your strategy** (Futures or Options, like Algo Builder; steps 1–8) or **📥 Import your strategy** (file; steps 2–8).
+1. **Build**: direction, EMA entry/exit, timeframe (5m–4h), take-profit, stop-loss, leverage, size, max trades/day, max daily loss, option legs.
+2. **Feedback**: instant warnings, for example "liquidation comes before your stop-loss".
+3. **Passport**: what "normal" looks like for this strategy on recent real Delta prices.
+4. **Crash test**: replays the worst real Delta weeks of 2024–2026, liquidation checked candle by candle.
+5. **Paper run**: the strategy on real Delta prices with pretend money (runs automatically).
 6. **Drift watch**: HEALTHY / WATCH / ALERT against the Passport; normal losing streaks are ignored.
-7. **Explain why**: each loss split exactly into market, slippage, fees and funding.
-8. **Action**:
-   - **In-trade guard**: estimates the 99% loss over the next N hours from live volatility. Above the trader's limit,
-     or on WATCH / ALERT, it prepares a **resize** (reduce-only) or a **hedge** (a real put/call from the live option chain).
-   - **Pre-trade gate**: every new order gets **ALLOW / RESIZE / BLOCK**, with the reason.
-   - **Send**: sends the exact order to **Delta Demo**, only when the trader clicks Send.
-   - **Journey log**: records each step: what the trader did, what DriftGuard detected, the decision, why, and the action.
+7. **Explain why**: each loss split exactly into market move, slippage, fees and funding.
+8. **Action**: first a ready **hedge** order (real put/call from Delta's live option chain); if the hedge is too expensive, a
+   **resize** (reduce-only, 100% → 70% → 40%, back to 100% after recovery); a **pre-trade gate** that marks every new order ALLOW / RESIZE / BLOCK with the reason; a **Journey log** (CSV).
+   **Send** places the exact order on **Delta Demo**, only when the trader clicks. DriftGuard never moves money on its own.
 
-## Delta APIs used
+Change any input and every step recomputes. Nothing is scripted.
+
+## 3. The intelligence (no black box)
+- **Market regime model:** Hidden Markov Model trained on Delta Trade Data + long BTC history: CALM / ELEVATED / STRESS.
+- **Drift detection:** exact losing-streak probability, CUSUM on standardised P&L, persistence + hysteresis (fewer false alarms).
+- **Risk model:** 99% loss over the next hours from live volatility, compared with the distance to liquidation.
+- **Explanations:** written from computed numbers only. An optional LLM can rephrase them; every number it writes is checked
+  against the facts, and it falls back to the template if it fails a check.
+
+## 4. Delta APIs used
 | Purpose | Endpoint |
 |---|---|
 | Fees, margins, contract size | `GET /v2/products/BTCUSD` |
 | Prices, funding history | `GET /v2/history/candles` (incl. `FUNDING:BTCUSD`) |
 | Option chain, mark IV (hedges) | `GET /v2/tickers?contract_types=call_options,put_options` |
 | Trader's position (signed) | `GET /v2/positions/margined` |
-| Resize / hedge / new order (signed) | `POST /v2/orders` (Delta Demo testnet only, on click) |
-| Backtest history | Delta Trade Data monthly dumps |
+| Resize / hedge / new order (signed) | `POST /v2/orders` (Delta Demo testnet only, on the trader's click) |
+| Backtest and crash history | Delta Trade Data monthly dumps (Apr 2024 – Dec 2026) |
 
-## Value for Delta (tab 💰 Value for Delta, computed in the app)
-Same trader, same real crash weeks, without and with the guard. Example: aggressive preset, 1,000 traders,
-300k USD volume per month each, 70% of traders quit after a blow-up. All inputs are editable.
-- Blow-ups (liquidation or a 50%+ loss) per crash week: **25% → 0%**
-- **≈ 369 accounts saved / yr**, **247 traders kept**
-- **+347M USD volume** and **+173k USD fees / yr (+11%)**, net of the smaller size in crash weeks
+## 5. Why Send is off on the public link
+Delta only accepts API keys from a whitelisted Indian IP address. The public app runs on Streamlit's servers outside India, and we
+never put a trading key on a public website (guidelines Fix 1: public endpoints only). So the public link shows every step with real
+Delta prices and prepares the orders. The live **Send to Delta Demo** is shown from the team laptop, whose IP is whitelisted.
+If Delta's price API answers with too little data, the app falls back to Delta's own saved Trade Data, so the demo never stalls.
 
-If only 30% of blown-up traders quit, the gain is still +2.9%. Delta can plug in its real churn.
+## 6. Limits (honest)
+- The risk model assumes normal price moves. Option prices inside past crash weeks use Black-Scholes (Delta doesn't publish expired option prices).
+- The retention numbers in section 1 depend on the churn assumption; Delta can plug in its real churn.
 
-## How it works, and limits
-- **Logic** (no black box):
-  - drift: exact losing-streak probability, CUSUM, hysteresis;
-  - risk: realised volatility × z-score × √horizon, against the liquidation distance;
-  - explanations: built from the computed numbers.
-- **Shipping**: Python + Streamlit; one guarded send path (`dashboard/dg/order_send.py`). No database, no new
-  infrastructure. 116 automated tests.
-- **Limits**:
-  - The risk model assumes normal price moves.
-  - Option prices inside past crash weeks use Black-Scholes, because Delta doesn't publish expired option prices.
-  - The retention inputs are assumptions.
-
-## Run it
+## 7. Run it locally
 ```
 git clone https://github.com/adijayaraj16-pro/driftguard-delta-exchange && cd driftguard-delta-exchange
 SETUP.bat  (once)    START_DEMO.bat → http://127.0.0.1:8501
 ```
 Mac/Linux: `python3 -m venv .venv && .venv/bin/pip install -r dashboard/requirements.txt && cd dashboard && ../.venv/bin/streamlit run app.py`
-Your Delta account (position, Send to Delta Demo) needs a Delta key from a whitelisted Indian IP, so run it locally or on an India server (see Run it). Delta **Demo** API key: paste it in the sidebar, or `dashboard/.streamlit/secrets.toml` (`DELTA_API_KEY`, `DELTA_API_SECRET`; git-ignored).
-
-## Data note
-The raw Delta monthly trade files (`data/delta_trades/`, 1.8 GB) are not in this repo. The app does not need them: it uses Delta's API and the small caches in `data/cache/`. The offline training scripts (`aggregate_delta_trades.py`, `scripts/build_hourly_candles.py`) expect them there.
+Delta **Demo** API key (needs a whitelisted Indian IP): paste it in the sidebar, or put it in `dashboard/.streamlit/secrets.toml`
+(`DELTA_API_KEY`, `DELTA_API_SECRET`; git-ignored). Tests: `cd dashboard && ../.venv/bin/pytest`.
