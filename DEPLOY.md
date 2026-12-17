@@ -3,8 +3,8 @@
 The judges need a link they can open in a browser. Two ways; both need one of us to sign in (I can't do that part).
 
 ## A. Streamlit Community Cloud (free, recommended)
-1. Go to https://share.streamlit.io and sign in with the GitHub account that owns `adijayaraj16-pro/driftguard`.
-2. **Create app** → *Deploy a public app from GitHub* → repository `adijayaraj16-pro/driftguard`, branch `main`,
+1. Go to https://share.streamlit.io and sign in with the GitHub account that owns `adijayaraj16-pro/driftguard-delta-exchange`.
+2. **Create app** → *Deploy a public app from GitHub* → repository `adijayaraj16-pro/driftguard-delta-exchange`, branch `main`,
    main file path `dashboard/app.py`. Under *Advanced settings* pick Python 3.12.
 3. *Advanced settings → Secrets*, paste (Delta **testnet read-only** key only, never a trading key):
    ```

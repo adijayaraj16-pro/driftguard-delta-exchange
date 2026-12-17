@@ -61,7 +61,7 @@ If only 30% of blown-up traders quit, the gain is still +2.9%. Delta can plug in
 
 ## Run it
 ```
-git lfs install && git clone https://github.com/adijayaraj16-pro/driftguard && cd driftguard
+git clone https://github.com/adijayaraj16-pro/driftguard-delta-exchange && cd driftguard-delta-exchange
 SETUP.bat  (once)    START_DEMO.bat → http://127.0.0.1:8501
 ```
 Mac/Linux: `python3 -m venv .venv && .venv/bin/pip install -r dashboard/requirements.txt && cd dashboard && ../.venv/bin/streamlit run app.py`
