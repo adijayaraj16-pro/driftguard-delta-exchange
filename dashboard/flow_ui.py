@@ -468,7 +468,9 @@ def _paper_state():
                                         "speed": 60, "hash": None, "stopped": None})
 
 
-PAPER_DAYS = {"5m": 30, "15m": 60, "1h": 900, "4h": 900}   # longer REAL history used only if the short window has < 20 trades
+PAPER_DAYS = {"5m": 30, "15m": 60, "1h": 900, "4h": 900}
+PAPER_WINDOWS = {"5m": [30, 60], "15m": [60, 120], "1h": [365, 900], "4h": [900]}   # tried in order if < 20 trades
+NO_KEY_NOTE = "**Why no live order here:** Delta only accepts API keys from whitelisted Indian IP addresses. This public app runs on Streamlit's US servers, so we keep the key off the internet. Orders are still prepared (Resize / Hedge / Block). The live Send to Delta Demo runs from our team laptop, and only when the trader clicks."   # longer REAL history used only if the short window has < 20 trades
 
 
 def _auto_paper(s, prod, cdf, cbadge, fund):
@@ -480,14 +482,23 @@ def _auto_paper(s, prod, cdf, cbadge, fund):
         days = max(1, int((end - df["time"].iloc[0]).total_seconds() / 86400) - 3)
         begin = end - pd.Timedelta(days=days)
         return paper.simulate(df, s, prod, fund, start=begin, force_close=False), begin, end, days
-    real_chart = len(cdf) > 50 and cbadge in ("REAL", "CACHED")
-    best = run(cdf) if real_chart else None
-    if (best is None or len(best[0].trades) < C.MIN_TRADES) and s.timeframe in PAPER_DAYS:
-        ldf, lbadge = _candles(s.timeframe, PAPER_DAYS[s.timeframe], _off())[:2]
-        if lbadge in ("REAL", "CACHED") and len(ldf) > 50:
-            r2 = run(ldf)
-            if best is None or len(r2[0].trades) > len(best[0].trades):
-                best, cbadge = r2, lbadge
+    best = None
+    try:
+        if len(cdf) > 50 and cbadge in ("REAL", "CACHED"):
+            best = run(cdf)
+    except Exception:  # noqa: BLE001
+        best = None
+    for wdays in PAPER_WINDOWS.get(s.timeframe, []):
+        if best is not None and len(best[0].trades) >= C.MIN_TRADES:
+            break
+        try:
+            ldf, lbadge = _candles(s.timeframe, wdays, _off())[:2]
+            if lbadge in ("REAL", "CACHED") and len(ldf) > 50:
+                r2 = run(ldf)
+                if best is None or len(r2[0].trades) > len(best[0].trades):
+                    best, cbadge = r2, lbadge
+        except Exception:  # noqa: BLE001 - try the next window
+            continue
     if best is None or len(best[0].trades) < C.MIN_TRADES:
         # last resort: REAL Delta history saved with the app (Delta Trade Data dumps), same timeframe
         try:
@@ -509,6 +520,16 @@ def _auto_paper(s, prod, cdf, cbadge, fund):
         return
     r, begin, end, days = best
     SS["flow_live_trades"], SS["flow_paper_open"] = r.trades, r.open_position
+    SS["flow_paper_why"] = None
+    if len(r.trades) < C.MIN_TRADES:
+        try:
+            price = float(cdf["close"].iloc[-1])
+            contracts = s.notional / (price * float(prod.get("contract_value") or 0.001))
+        except Exception:  # noqa: BLE001
+            contracts = 1
+        SS["flow_paper_why"] = ("position size rounds to 0 contracts (account × margin × leverage is smaller than one "
+                                "BTCUSD contract)" if contracts < 1 else
+                                f"this strategy closed only {len(r.trades)} trades in {days} days of REAL Delta prices")
     ps = _paper_state()
     ps.update(mode="offline replay", start=begin, cursor=end, running=False, hash=s.hash(), days=days,
               stopped=f"Replayed the last {days} days of {cbadge} Delta prices automatically.")
@@ -635,17 +656,22 @@ def step_drift(demo):
     live = SS.get("flow_live_trades")
     n_live = 0 if live is None else len(live)
     if not demo and n_live < C.MIN_TRADES:
-        SS["flow_drift"] = None
-        if st.button(f"⚡ Make the paper trades now (all recent REAL Delta prices)", key="flow_autopaper_btn", type="primary"):
+        reason = SS.get("flow_paper_why") or f"the paper run has only {n_live} trades on REAL Delta prices"
+        st.warning(f"Drift watch needs {C.MIN_TRADES} trades: {reason}. Steps 7 and 8 still open.")
+        cur_tf = (SS.get("flow_spec") or {}).get("timeframe")
+        if cur_tf != "1h" and st.button("Switch the timeframe to 1h", key="flow_tf_1h", type="primary"):
+            sp = spec.StrategySpec.from_dict(SS["flow_spec"])
+            sp.timeframe = "1h"
+            set_dials(sp)
+            for k in ("flow_autopaper_hash", "flow_live_trades", "flow_paper_open", "flow_paper_why"):
+                SS.pop(k, None)
             SS["flow_autopaper"] = True
-            SS.pop("flow_autopaper_hash", None)
-            _candles.clear()
             st.rerun()
-        st.warning(f"Drift watch needs at least {C.MIN_TRADES} trades on REAL Delta prices; the paper run has {n_live}. "
-                   "Press **⚡ Make the paper trades now** above (it uses up to 900 days of real Delta prices). "
-                   + ("If it stays low, this strategy trades rarely: in step 1 use a shorter Slow EMA or a faster "
-                      "timeframe, or load the preset **Beginner EMA trend**. " if SS.get("flow_autopaper_hash") else "")
-                   + "No simulated data is used in the live journey.")
+        t = live if live is not None and len(live) else pd.DataFrame(columns=["entry_time", "exit_time", "net"])
+        SS["flow_drift"] = {"trades": t, "badge": "PAPER", "states": pd.DataFrame(columns=["trade", "state"]),
+                            "state": "NOT ENOUGH DATA"}
+        md(f"<div style='display:inline-block;padding:8px 18px;border-radius:10px;border:2px solid {COL['NOT ENOUGH DATA']};"
+           f"color:{COL['NOT ENOUGH DATA']};font-weight:800;font-size:1.3rem'>NOT ENOUGH DATA</div>")
         return
     trades, tb = _drift_trades(demo)
     states, w = drift.watch_series(trades, pp)
@@ -720,8 +746,8 @@ def step_explain():
     e.metric("= Total loss", f"{fmt(tot['net'], '+,.2f')}", help=f"rounding residual {fmt(tot['rounding'], '+.2e')}")
     md(f"{B(tb)} · rounding residual {fmt(tot['rounding'], '+.2e')} USD")
     cause = attribution.main_cause(tot) or "market"
-    span = (pd.Timestamp(trades["exit_time"].iloc[-1]) - pd.Timestamp(trades["entry_time"].iloc[-C.DRIFT_WINDOW])).total_seconds() / 86400
-    tpd = C.DRIFT_WINDOW / span if span > 0 else None
+    span = (pd.Timestamp(trades["exit_time"].iloc[-1]) - pd.Timestamp(trades["entry_time"].iloc[-min(C.DRIFT_WINDOW, len(trades))])).total_seconds() / 86400
+    tpd = min(C.DRIFT_WINDOW, len(trades)) / span if span > 0 else None
     templ = attribution.sentence(tot, SS["flow_pp"], tpd)
     facts = {"total_loss_usd": round(tot["net"], 2), "market_usd": round(tot["market"], 2), "slippage_usd": round(tot["slippage"], 2),
              "fees_usd": round(tot["fees"], 2), "funding_usd": round(tot["funding"], 2), "largest_part": cause,
@@ -845,12 +871,7 @@ def show_ticket(t, label):
         SS[key + "_res"] = res
     c2.caption("Demo testnet only · sent only when you click · " + (why_off or "key loaded"))
     if not k and not _off():
-        st.info("**Why Send is off on this public link:** placing an order needs our Delta Demo API key. Delta only "
-                "accepts API keys from a whitelisted **Indian IP address**, and this public website runs on a server "
-                "outside India. We also never put a trading key on a public website: an order can only be sent from the "
-                "team's registered laptop. Everything else here (prices, funding, option chain, order book, the decision "
-                "and this exact order ticket) is live from Delta's API. In the live demo we click Send on that laptop and "
-                "the order appears in the Delta Demo account.")
+        st.info(NO_KEY_NOTE)
     r = SS.get(key + "_res")
     if r:
         if r.get("ok"):
@@ -881,7 +902,7 @@ def step_guard(s, prod, cdf, cbadge, state):
     n = int(c2.number_input("Contracts (0.001 BTC each)", 1, 10_000_000, int(base["contracts"]), key=f"guard_n_{src}"))
     lev = c3.number_input("Leverage", 1.0, float(prod["max_leverage"]), float(min(base["leverage"], prod["max_leverage"])),
                           1.0, key=f"guard_lev_{src}")
-    acct = c4.number_input("Account (USD)", 100.0, 1e8, float(s.account), 100.0, key="guard_acct")
+    acct = c4.number_input("Account (USD)", 100.0, 1e8, max(100.0, float(s.account)), 100.0, key="guard_acct")
     c1, c2, c3, c4 = st.columns(4)
     lim = c1.number_input("Risk limit (% of account)", 0.1, 100.0, 2.0, 0.5, key="guard_lim") / 100
     hz = int(c2.select_slider("Horizon (hours)", [1, 4, 8, 12, 24, 48], value=12, key="guard_hz"))
@@ -1018,6 +1039,8 @@ def render(demo=False):
                                      "import": "📥 Import your strategy (file → steps 2–8)"}.get)
     else:
         mode = "build"
+    if not demo and not _off() and not _demo_creds()[0]:
+        st.info(NO_KEY_NOTE)
     nav_box = st.container()          # stepper is drawn after the step runs, so it reflects what the step just did
     step = SS.setdefault("flow_step", 1)
     live_n = len(SS.get("flow_live_trades")) if SS.get("flow_live_trades") is not None else 0

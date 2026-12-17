@@ -185,3 +185,28 @@ def test_build_options_type_and_export(monkeypatch, tmp_path):
     assert at.session_state["flow_spec"]["options"]["structure"] != "none"
     at.radio(key="dial_type").set_value("futures").run()
     assert at.session_state["flow_spec"]["options"]["structure"] == "none"
+
+
+def test_step6_never_blocks_with_few_or_zero_trades(monkeypatch, tmp_path):
+    """A strategy that barely trades (or sizes to 0 contracts) still opens steps 7 and 8, with NOT ENOUGH DATA."""
+    from streamlit.testing.v1 import AppTest
+    import flow_ui
+    from dg import spec
+    monkeypatch.setenv("DG_OFFLINE", "1")
+    monkeypatch.setattr(flow_ui, "JPATH", str(tmp_path / "journal.jsonl"))
+    for kw in ({"dial_acct": 1.0, "dial_size": 1.0, "dial_lev": 1.0},      # rounds to 0 contracts
+               {"dial_fast": 300, "dial_slow": 800, "dial_tf": "4h"}):   # trades very rarely
+        at = AppTest.from_file(APP, default_timeout=600)
+        at.run()
+        for k, v in kw.items():
+            at.session_state[k] = v
+        at.run()
+        [b for b in at.button if (b.key or "") == "flow_nav_3"][0].click().run()
+        [b for b in at.button if (b.key or "") == "flow_mkpp"][0].click().run()
+        for step in (6, 7, 8):
+            at.session_state["flow_step"] = step
+            at.run()
+            assert not at.exception, (kw, step, [e.value for e in at.exception])
+        assert at.session_state["flow_drift"]["state"] == "NOT ENOUGH DATA", kw
+        assert at.session_state["flow_paper_why"], kw
+        print(kw, "->", at.session_state["flow_paper_why"])
