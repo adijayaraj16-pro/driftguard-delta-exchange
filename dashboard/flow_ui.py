@@ -470,6 +470,7 @@ def _paper_state():
 
 PAPER_DAYS = {"5m": 30, "15m": 60, "1h": 900, "4h": 900}
 PAPER_WINDOWS = {"5m": [30, 60], "15m": [60, 120], "1h": [365, 900], "4h": [900]}   # tried in order if < 20 trades
+OPTION_FEE_CAP = 0.035   # Delta option products: premium_commission_rate (fee capped at 3.5% of the premium)
 NO_KEY_NOTE = "**Why no live order here:** Delta only accepts API keys from whitelisted Indian IP addresses. This public app runs on Streamlit's US servers, so we keep the key off the internet. Orders are still prepared (Resize / Hedge / Block). The live Send to Delta Demo runs from our team laptop, and only when the trader clicks."   # longer REAL history used only if the short window has < 20 trades
 
 
@@ -933,12 +934,27 @@ def step_guard(s, prod, cdf, cbadge, state):
        + "<br>".join(f"• {x}" for x in g["reasons"]) + "</div>")
     if g["risk_after"]:
         st.caption(f"After the cut: estimated loss {fmt(g['risk_after']['loss'], ',.0f')} USD (limit {fmt(g['limit'], ',.0f')}).")
+    h = g["hedge"]
+    if h:
+        show_ticket(h["ticket"], f"Recommended: hedge (keep full position) · {h['symbol']} (REAL contract, mark {fmt(h['mark'], ',.1f')}, "
+                                 f"IV {fmt(h['iv'], '.0%')}, cost about {fmt(h['cost'], ',.0f')} USD)")
     for t in g["tickets"]:
-        show_ticket(t, "Resize order")
-    if g["hedge"]:
-        h = g["hedge"]
-        show_ticket(h["ticket"], f"Hedge alternative: {h['symbol']} (REAL contract, mark {fmt(h['mark'], ',.1f')}, IV {fmt(h['iv'], '.0%')}, "
-                                 f"cost about {fmt(h['cost'], ',.0f')} USD)")
+        show_ticket(t, "Fallback: resize (if the hedge costs too much)" if h else "Recommended: resize")
+    if h:
+        unit = prod["contract_value"] * float(pos["price"])           # USD notional per contract
+        fee = prod["taker_fee"]
+        opt_fee = min(h["contracts"] * unit * fee, OPTION_FEE_CAP * h["cost"])   # Delta caps option fees at 3.5% of premium
+        fee_hedge = n * unit * fee + opt_fee                           # full futures position kept + the new option trade
+        fee_resize = g["keep"] * unit * fee                            # only the kept futures volume
+        st.dataframe(pd.DataFrame([
+            {"": "Futures volume kept", "Hedge": "100%", "Resize": f"{g['keep'] / n:.0%}" if n else "0%"},
+            {"": "Extra options trade", "Hedge": "yes", "Resize": "no"},
+            {"": "Cost to the trader", "Hedge": f"{fmt(h['cost'], ',.0f')} USD", "Resize": "0 USD"},
+            {"": "Estimated Delta fee", "Hedge": f"{fmt(fee_hedge, ',.2f')} USD", "Resize": f"{fmt(fee_resize, ',.2f')} USD"},
+        ]), hide_index=True, width="stretch")
+        md(f"{B('ESTIMATE')} Delta fee = futures contracts kept × {fmt(prod['contract_value'], 'g')} BTC × price × taker fee "
+           f"{fmt(fee, '.2%')}, plus the option trade at the same rate, capped at {OPTION_FEE_CAP:.1%} of the premium "
+           f"(Delta's option fee cap).")
     st.markdown("### Pre-trade gate: try a new order")
     st.caption("Type the order a trader is about to send. DriftGuard answers ALLOW, RESIZE or BLOCK before it goes out.")
     c1, c2, c3 = st.columns(3)

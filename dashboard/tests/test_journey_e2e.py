@@ -210,3 +210,46 @@ def test_step6_never_blocks_with_few_or_zero_trades(monkeypatch, tmp_path):
         assert at.session_state["flow_drift"]["state"] == "NOT ENOUGH DATA", kw
         assert at.session_state["flow_paper_why"], kw
         print(kw, "->", at.session_state["flow_paper_why"])
+
+
+def test_step8_hedge_first_with_comparison(monkeypatch, tmp_path):
+    """Step 8 Position guard: hedge ticket first (keeps full position), resize second, ESTIMATE comparison table;
+    with no hedge contract the resize is the recommendation."""
+    from streamlit.testing.v1 import AppTest
+    import flow_ui
+    monkeypatch.setenv("DG_OFFLINE", "1")
+    monkeypatch.setattr(flow_ui, "JPATH", str(tmp_path / "journal.jsonl"))
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.session_state["flow_step"] = 3
+    at.run()
+    [b for b in at.button if (b.key or "") == "flow_mkpp"][0].click().run()
+    at.session_state["flow_step"] = 6
+    at.run()
+    at.session_state["flow_step"] = 8
+    at.run()
+    [n for n in at.number_input if (n.key or "").startswith("guard_n_")][0].set_value(50000).run()
+    assert not at.exception, [e.value for e in at.exception]
+    labels = [m.value for m in at.markdown if m.value.startswith("**Recommended:") or m.value.startswith("**Fallback:")]
+    tables = [d.value for d in at.dataframe if "Futures volume kept" in list(d.value.iloc[:, 0].astype(str))]
+    if any("Recommended: hedge (keep full position)" in x for x in labels):
+        assert labels[0].startswith("**Recommended: hedge") and any(x.startswith("**Fallback: resize") for x in labels[1:])
+        t = tables[0]
+        assert list(t.iloc[:, 0]) == ["Futures volume kept", "Extra options trade", "Cost to the trader", "Estimated Delta fee"]
+        assert t.iloc[0]["Hedge"] == "100%" and t.iloc[1]["Hedge"] == "yes" and t.iloc[2]["Resize"] == "0 USD"
+    else:
+        assert labels and labels[0].startswith("**Recommended: resize") and not tables
+
+
+def test_guard_hedge_covers_full_position():
+    import pandas as pd
+    from dg import orders
+    p = {"symbol": "BTCUSD", "contract_value": 0.001, "maintenance_margin": 0.0025, "taker_fee": 0.0005}
+    t = pd.date_range("2026-01-01", periods=400, freq="h", tz="UTC")
+    c = pd.DataFrame({"time": t, "close": [90000 * (1 + 0.01 * ((i % 7) - 3)) for i in range(400)]})
+    chain = pd.DataFrame([{"symbol": "P-BTC-80000", "kind": "put", "contract_type": "put_options", "strike": 80000.0,
+                           "mark_price": 300.0, "mark_iv": 0.6, "ask": 310.0,
+                           "expiry": pd.Timestamp.now(tz="UTC") + pd.Timedelta(days=2)}])
+    g = orders.guard({"side": "long", "contracts": 5000, "price": 90000.0, "leverage": 25}, p, c, 10000, 0.02, chain=chain)
+    assert g["action"] == "RESIZE"
+    if g["hedge"]:
+        assert g["hedge"]["contracts"] == 5000 and "Keep all 5000" in g["hedge"]["ticket"]["why"]

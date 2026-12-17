@@ -82,11 +82,11 @@ def guard(position, product, candles, account, risk_limit_pct, drift_state="HEAL
         k = r_price * (1 - r["move"]) if kind == "put" else r_price * (1 + r["move"])
         c = pick_option(chain, kind, k, max(1.0, horizon_h / 24), pd.Timestamp.now(tz="UTC"))
         if c is not None:
-            qty = keep                                          # protect what is kept (same 0.001 BTC per contract)
+            qty = n                                             # hedge first: keep the full position and protect all of it
             hedge = {"symbol": c["symbol"], "strike": c["strike"], "mark": c["mark_price"], "iv": c["mark_iv"],
                      "contracts": qty, "cost": qty * product["contract_value"] * c["mark_price"],
                      "ticket": ticket(c["symbol"], "buy", qty, "limit_order", c["ask"] or c["mark_price"],
-                                      why=f"Alternative: keep {keep} contracts and buy {kind}s at {fmt(c['strike'], ',.0f')} "
+                                      why=f"Keep all {n} contracts and buy {kind}s at {fmt(c['strike'], ',.0f')} "
                                           f"to cap the loss.")}
     if not reasons:
         reasons.append(f"Estimated {fmt(conf, '.0%')} loss over {horizon_h} h is {fmt(r['loss'], ',.0f')} USD, inside your limit of "
