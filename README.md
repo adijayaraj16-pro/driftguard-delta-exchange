@@ -13,6 +13,17 @@ suggests more leverage or more money.
 - **Code:** https://github.com/adijayaraj16-pro/driftguard-delta-exchange
 - Delta Exchange × Techfest IIT Bombay 2026, Round 2 · Team: Sarukesh, Kishore Varma V, Syed Ashfaq, Aditya Jayaraj (R.M.K. Engineering College)
 
+### At a glance
+| What Delta gets | What the trader gets |
+|---|---|
+| **+11% fees** (+173k USD / yr per 1,000 algo traders) and **+347M USD volume** | Blow-ups in crash weeks: **25% → 0%** |
+| An **extra options trade** every time a hedge is placed | Stays in the market, protected, never pushed to add money |
+| **247 traders kept** per 1,000 who would have quit | Plain-English warnings before and during every trade |
+| Fits **Algo Builder**: build or import Futures / Options strategies | **ALLOW / RESIZE / BLOCK** on every new order, with the reason |
+| Ships on Delta's own APIs, **no new infrastructure** | Orders go to Delta Demo **only on the trader's click** |
+
+Real Delta data, every number labelled (REAL / PAPER / ESTIMATE / SIMULATED), code does the maths, 117 automated tests.
+
 ## 1. Value for Delta (tab 💰 Value for Delta, computed live in the app, every input editable)
 Same strategy, same real crash weeks from Delta's own trade data (2024–2026), run without and with DriftGuard.
 Example: aggressive preset, 1,000 algo traders, 300k USD volume per trader per month, taker fee 0.05%.
