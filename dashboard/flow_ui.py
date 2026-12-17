@@ -488,6 +488,22 @@ def _auto_paper(s, prod, cdf, cbadge, fund):
             r2 = run(ldf)
             if best is None or len(r2[0].trades) > len(best[0].trades):
                 best, cbadge = r2, lbadge
+    if best is None or len(best[0].trades) < C.MIN_TRADES:
+        # last resort: REAL Delta history saved with the app (Delta Trade Data dumps), same timeframe
+        try:
+            td = data.trade_data_candles("1h" if s.timeframe == "4h" else s.timeframe)
+            tdf = None if td is None else td.df
+            if tdf is not None and s.timeframe == "4h":
+                g = tdf.set_index("time").resample("4h")
+                tdf = pd.DataFrame({"open": g["open"].first(), "high": g["high"].max(), "low": g["low"].min(),
+                                    "close": g["close"].last(), "volume": g["volume"].sum()}).dropna(subset=["close"]).reset_index()
+            if tdf is not None and len(tdf) > 50:
+                tdf = tdf.tail({"5m": 60 * 288, "15m": 120 * 96, "1h": 900 * 24}.get(s.timeframe, len(tdf))).reset_index(drop=True)
+                r3 = run(tdf)
+                if best is None or len(r3[0].trades) > len(best[0].trades):
+                    best, cbadge = r3, "REAL (saved Delta Trade Data)"
+        except Exception:  # noqa: BLE001
+            pass
     if best is None:
         st.warning("Delta's price API did not answer just now. Press ⚡ Make the paper trades now to try again.")
         return
