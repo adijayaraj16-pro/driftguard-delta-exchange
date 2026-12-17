@@ -38,12 +38,22 @@ def _product():
 
 
 @st.cache_data(ttl=600, show_spinner="Loading Delta candles…")
+def _candles_ok(tf, days, offline_flag):
+    s = data.candles(tf, days, max_age_s=600)          # raises on failure: failures are never cached
+    return s.df, s.badge, s.source, s.fetched_utc, s.notes
+
+
 def _candles(tf, days, offline_flag):
-    try:
-        s = data.candles(tf, days, max_age_s=600)
-        return s.df, s.badge, s.source, s.fetched_utc, s.notes
-    except Exception as e:  # noqa: BLE001
-        return data.simulated_candles(n=24 * 60), "SIMULATED", f"generated (seeded): {type(e).__name__}", "n/a", ["offline data"]
+    for attempt in range(2):                              # one retry: Delta can be slow from servers abroad
+        try:
+            return _candles_ok(tf, days, offline_flag)
+        except Exception as e:  # noqa: BLE001
+            err = e
+            time.sleep(1.5)
+    return data.simulated_candles(n=24 * 60), "SIMULATED", f"generated (seeded): {type(err).__name__}", "n/a", ["offline data"]
+
+
+_candles.clear = _candles_ok.clear
 
 
 @st.cache_data(ttl=3600, show_spinner="Loading Trade Data history…")
@@ -470,13 +480,18 @@ def _auto_paper(s, prod, cdf, cbadge, fund):
         days = max(1, int((end - df["time"].iloc[0]).total_seconds() / 86400) - 3)
         begin = end - pd.Timedelta(days=days)
         return paper.simulate(df, s, prod, fund, start=begin, force_close=False), begin, end, days
-    r, begin, end, days = run(cdf)
-    if len(r.trades) < C.MIN_TRADES and PAPER_DAYS.get(s.timeframe, 0) > TF_DAYS.get(s.timeframe, 0):
+    real_chart = len(cdf) > 50 and cbadge in ("REAL", "CACHED")
+    best = run(cdf) if real_chart else None
+    if (best is None or len(best[0].trades) < C.MIN_TRADES) and s.timeframe in PAPER_DAYS:
         ldf, lbadge = _candles(s.timeframe, PAPER_DAYS[s.timeframe], _off())[:2]
-        if lbadge in ("REAL", "CACHED") and len(ldf) > len(cdf):
+        if lbadge in ("REAL", "CACHED") and len(ldf) > 50:
             r2 = run(ldf)
-            if len(r2[0].trades) > len(r.trades):
-                r, begin, end, days = r2
+            if best is None or len(r2[0].trades) > len(best[0].trades):
+                best, cbadge = r2, lbadge
+    if best is None:
+        st.warning("Delta's price API did not answer just now. Press ⚡ Make the paper trades now to try again.")
+        return
+    r, begin, end, days = best
     SS["flow_live_trades"], SS["flow_paper_open"] = r.trades, r.open_position
     ps = _paper_state()
     ps.update(mode="offline replay", start=begin, cursor=end, running=False, hash=s.hash(), days=days,
@@ -608,10 +623,13 @@ def step_drift(demo):
         if st.button(f"⚡ Make the paper trades now (all recent REAL Delta prices)", key="flow_autopaper_btn", type="primary"):
             SS["flow_autopaper"] = True
             SS.pop("flow_autopaper_hash", None)
+            _candles.clear()
             st.rerun()
         st.warning(f"Drift watch needs at least {C.MIN_TRADES} trades on REAL Delta prices; the paper run has {n_live}. "
-                   "Go to **step 5**, set **Replay the last … days** to the largest value, press **▶ Start**, then "
-                   "**⏭ Jump to end**. No simulated data is used in the live journey.")
+                   "Press **⚡ Make the paper trades now** above (it uses up to 900 days of real Delta prices). "
+                   + ("If it stays low, this strategy trades rarely: in step 1 use a shorter Slow EMA or a faster "
+                      "timeframe, or load the preset **Beginner EMA trend**. " if SS.get("flow_autopaper_hash") else "")
+                   + "No simulated data is used in the live journey.")
         return
     trades, tb = _drift_trades(demo)
     states, w = drift.watch_series(trades, pp)
@@ -810,6 +828,13 @@ def show_ticket(t, label):
         SS.setdefault("sent_orders", []).append(res)
         SS[key + "_res"] = res
     c2.caption("Demo testnet only · sent only when you click · " + (why_off or "key loaded"))
+    if not k and not _off():
+        st.info("**Why Send is off on this public link:** placing an order needs our Delta Demo API key. Delta only "
+                "accepts API keys from a whitelisted **Indian IP address**, and this public website runs on a server "
+                "outside India. We also never put a trading key on a public website: an order can only be sent from the "
+                "team's registered laptop. Everything else here (prices, funding, option chain, order book, the decision "
+                "and this exact order ticket) is live from Delta's API. In the live demo we click Send on that laptop and "
+                "the order appears in the Delta Demo account.")
     r = SS.get(key + "_res")
     if r:
         if r.get("ok"):
@@ -980,7 +1005,7 @@ def render(demo=False):
     nav_box = st.container()          # stepper is drawn after the step runs, so it reflects what the step just did
     step = SS.setdefault("flow_step", 1)
     live_n = len(SS.get("flow_live_trades")) if SS.get("flow_live_trades") is not None else 0
-    if (not demo and SS.get("flow_pp") and len(cdf) > 50 and live_n < C.MIN_TRADES
+    if (not demo and SS.get("flow_pp") and live_n < C.MIN_TRADES
             and (step >= 6 or SS.pop("flow_autopaper", False)) and SS.get("flow_autopaper_hash") != s.hash()):
         _auto_paper(s, prod, cdf, cbadge, fund)
     chip(cnotes)
