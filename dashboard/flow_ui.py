@@ -425,7 +425,7 @@ def step_stress(s, prod, hist, hsrc, fund, demo=False):
     fig = go.Figure(go.Bar(x=[r["event"].split(":")[0] for r in rows], y=[r["pnl"] for r in rows],
                            marker_color=["#ef4444" if r["pnl"] < 0 else "#22c55e" for r in rows]))
     fig.update_layout(template="plotly_dark", height=260, margin=dict(l=10, r=10, t=30, b=10), title="P&L per window (PAPER)",
-                      paper_bgcolor="#1d222b", plot_bgcolor="#1d222b", yaxis_title="USD")
+                      paper_bgcolor="#0b1220", plot_bgcolor="#0b1220", yaxis_title="USD")
     st.plotly_chart(fig, width="stretch", key="stress_bar")
     fig2 = go.Figure()
     for r in rows:
@@ -435,7 +435,7 @@ def step_stress(s, prod, hist, hsrc, fund, demo=False):
             fig2.add_trace(go.Scatter(x=(e["time"] - e["time"].iloc[0]).dt.total_seconds() / 3600, y=-dd * 100,
                                       mode="lines", name=r["event"].split(":")[0]))
     fig2.update_layout(template="plotly_dark", height=260, margin=dict(l=10, r=10, t=30, b=10), title="Drawdown curves (PAPER)",
-                       xaxis_title="hours into window", yaxis_title="drawdown %", paper_bgcolor="#1d222b", plot_bgcolor="#1d222b")
+                       xaxis_title="hours into window", yaxis_title="drawdown %", paper_bgcolor="#0b1220", plot_bgcolor="#0b1220")
     st.plotly_chart(fig2, width="stretch", key="stress_dd")
     for r in rows:
         st.markdown("- " + stress.one_liner(r) + (f" Options leg: {fmt(r['options_pnl'], '+,.0f')} USD, worst point "
@@ -577,9 +577,9 @@ def step_paper(s, prod, cdf, cbadge, fund, demo, now):
                         f"unrealised {fmt(op['unrealised'], '+,.2f')} USD · liquidation ≈ {fmt(op['liq'], ',.0f')} {B('ESTIMATE')}",
                         unsafe_allow_html=True)
         if len(eq):
-            fig = go.Figure(go.Scatter(x=eq["time"], y=eq["equity"], mode="lines", line=dict(color="#ff812f")))
+            fig = go.Figure(go.Scatter(x=eq["time"], y=eq["equity"], mode="lines", line=dict(color="#fd7d02")))
             fig.update_layout(template="plotly_dark", height=230, margin=dict(l=10, r=10, t=10, b=10),
-                              paper_bgcolor="#1d222b", plot_bgcolor="#1d222b", yaxis_title="USD (PAPER)")
+                              paper_bgcolor="#0b1220", plot_bgcolor="#0b1220", yaxis_title="USD (PAPER)")
             st.plotly_chart(fig, width="stretch", key="paper_eq_live")
         if len(r.trades):
             st.dataframe(r.trades[["entry_time", "exit_time", "side", "contracts", "entry_fill", "exit_fill", "exit_reason",
@@ -645,7 +645,7 @@ def step_drift(demo):
         fig.add_trace(go.Scatter(x=states.loc[m, "trade"], y=trades["net"].cumsum()[m.values], mode="markers",
                                  marker=dict(color=COL[s0], size=8), name=s0))
     fig.update_layout(template="plotly_dark", height=260, margin=dict(l=10, r=10, t=10, b=10), xaxis_title="closed trade #",
-                      yaxis_title=f"USD ({tb})", paper_bgcolor="#1d222b", plot_bgcolor="#1d222b")
+                      yaxis_title=f"USD ({tb})", paper_bgcolor="#0b1220", plot_bgcolor="#0b1220")
     st.plotly_chart(fig, width="stretch", key="drift_chart")
     if w.timeline:
         st.markdown("**State timeline**")
@@ -677,7 +677,7 @@ def step_explain():
     for k in attribution.PARTS:
         fig.add_trace(go.Bar(x=sp["trade"].astype(str), y=sp[k], name=k, marker_color=colors[k]))
     fig.update_layout(barmode="relative", template="plotly_dark", height=280, margin=dict(l=10, r=10, t=10, b=10),
-                      xaxis_title="losing trade (recent)", yaxis_title=f"USD ({tb})", paper_bgcolor="#1d222b", plot_bgcolor="#1d222b")
+                      xaxis_title="losing trade (recent)", yaxis_title=f"USD ({tb})", paper_bgcolor="#0b1220", plot_bgcolor="#0b1220")
     st.plotly_chart(fig, width="stretch", key="attr_bar")
     tot = attribution.total(losers.tail(C.DRIFT_WINDOW))
     a, b, c, d, e = st.columns(5)

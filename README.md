@@ -6,8 +6,6 @@ resizes, hedges or blocks orders before one bad week wipes out the account.
 Live app: https://driftguard-iitb.streamlit.app · Delta Exchange × Techfest IIT Bombay 2026, Round 2
 Prices come from Delta's public endpoints (guidelines Fix 1). Reading the Demo account and Send use our API key, which Delta only accepts from a whitelisted Indian IP, so we show those live from the team laptop.
 
-**App layout:** 📈 Market (opens first) · 🩺 Strategy Health · 🎯 Signals & Fill Check · ⚖️ Paper Allocation · 🟢 Live journey (8 steps) · 💰 Value for Delta. Without an account key the app offers a clearly labelled SIMULATED example and allocation replays. Design notes: [DESIGN.md](DESIGN.md).
-
 ## The problem
 Retail algo traders run strategies with leverage. When the market changes ("drift"), the bot keeps trading as before.
 One bad week liquidates the account or loses 50%+, and most of those traders leave the exchange.

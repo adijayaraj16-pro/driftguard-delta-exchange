@@ -5,10 +5,8 @@ Run:  E:\\DRIFTGUARD\\.venv\\Scripts\\python.exe -m streamlit run app.py      (f
 Flow: record a signal -> place the trade manually in Delta Demo -> match its fills -> slippage -> strategy health.
 Sends no order by itself. The only order path is dg/order_send.py: Delta Demo testnet only, on the trader's Send click.
 """
-import html
 import json
 import os
-from pathlib import Path
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -30,15 +28,15 @@ SYMBOL = "BTCUSD"
 
 os.environ.setdefault("DG_OFFLINE_BASE", os.environ.get("DG_OFFLINE", ""))   # value at server start, kept once
 _ORIG_OFFLINE = os.environ["DG_OFFLINE_BASE"].strip() in ("1", "true", "yes")
-st.set_page_config(page_title="DriftGuard · Delta Demo", page_icon="🛡️", layout="wide", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="DriftGuard · Delta Demo", page_icon="🛡️", layout="wide")
 st.markdown("""<style>
-.st-key-dg_health_card{position:relative;border:1px solid #343d4a;border-radius:14px;padding:16px 18px;overflow:hidden;background:#1d222b}
+.st-key-dg_health_card{position:relative;border:1px solid #1f2a44;border-radius:14px;padding:16px 18px;overflow:hidden;background:#0b1220}
 .st-key-dg_health_card .st-key-dgfx_bg{position:absolute!important;inset:0;z-index:0;pointer-events:none;margin:0!important}
 .st-key-dg_health_card .st-key-dgfx_bg iframe{position:absolute;inset:0;height:100%!important;width:100%!important;pointer-events:none}
 .st-key-dg_health_card [data-testid="stHorizontalBlock"]{position:relative;z-index:1}
 .st-key-dgfx_hero iframe,.st-key-dgfx_spiral iframe{display:block}
-.dg-state{border:2px solid;border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:1.05rem;background:rgba(20,23,29,.85)}
-.dg-say{font-size:1.15rem;line-height:1.5;background:#1d222b;border-left:4px solid #ff812f;padding:.8rem 1rem;border-radius:6px;margin:.4rem 0 1rem}
+.dg-state{border:2px solid;border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:1.05rem;background:rgba(11,18,32,.85)}
+.dg-say{font-size:1.15rem;line-height:1.5;background:#111a2e;border-left:4px solid #fd7d02;padding:.8rem 1rem;border-radius:6px;margin:.4rem 0 1rem}
 .dg-badge{display:inline-block;padding:3px 12px;border-radius:999px;font-weight:700;font-size:13px;letter-spacing:.5px}
 .real{background:rgba(34,197,94,.15);color:#22c55e;border:1px solid #22c55e}
 .cached{background:rgba(59,130,246,.15);color:#60a5fa;border:1px solid #60a5fa}
@@ -48,7 +46,6 @@ st.markdown("""<style>
 .watch{background:rgba(239,68,68,.15);color:#ef4444;border:1px solid #ef4444}
 .ins{background:#1b2540;color:#8a96b0;border:1px solid #2a3a5c}
 </style>""", unsafe_allow_html=True)
-st.markdown(f"<style>{Path(HERE, 'theme.css').read_text(encoding='utf-8')}</style>", unsafe_allow_html=True)
 
 
 def badge(text, cls):
@@ -162,7 +159,7 @@ with st.sidebar:
                 st.error(str(_e)[:200])
     beginner = st.toggle("🎓 Beginner mode (explain everything)", value=True, key="dg_beginner",
                          help="Adds a plain-English note next to the important numbers.")
-    effects_on = st.toggle("✨ Effects on/off", value=False, key="dg_effects",
+    effects_on = st.toggle("✨ Effects on/off", value=True, key="dg_effects",
                            help="Decorative WebGL effects. Also off automatically if your system asks for reduced motion.")
     st.markdown("**🛟 Backup (only if the internet fails)**")
     flow_demo = st.toggle("🛟 Backup: Flow demo (8 steps, offline)", value=False, key="dg_flow_demo",
@@ -170,10 +167,10 @@ with st.sidebar:
     demo_on = st.toggle("🛟 Backup: guided story (offline)", value=False,
                         help="Walks through DriftGuard in 8 steps with one sentence to read aloud per step.")
     st.divider()
-    EXTRAS = st.toggle("🧰 Show extra tools", value=False, key="dg_extras",
-                       help="Demo account, Regime Matcher, Loss Explainer, Start here, Learn & practise, Automated checks.")
+    EXTRAS = st.toggle("🧰 Show extra tools (older tabs)", value=False, key="dg_extras",
+                       help="Market, Demo account, Signals, Strategy health, Regime, Loss Explainer, Learn. Off = faster app.")
     big_font = st.toggle("🔠 Large fonts (projector)", value=False, key="dg_big")
-    use_sim = st.toggle("Show SIMULATED example when the Demo account is unavailable or has no fills yet", value=False, key="dg_use_sim")
+    use_sim = st.toggle("Show SIMULATED example when the Demo account is unavailable or has no fills yet", value=False)
     st.divider()
     st.markdown("**Drift detector**")
     recent_n = st.number_input("Recent window (closed trades)", 3, 100, 10)
@@ -186,6 +183,8 @@ with st.sidebar:
 
 offline_mode = offline()
 fx_cfg = effects.load_config()
+st.markdown("# Drift<span style='color:#fd7d02'>Guard</span> · BTCUSD on Delta Demo", unsafe_allow_html=True)
+st.caption("Record a signal → place the trade manually in Delta Demo → match its fills → slippage → strategy health")
 
 
 # ---------------------------------------------------------------- data
@@ -268,77 +267,9 @@ fills = fillcheck.fills_frame(fills_raw)
 db = store.connect(os.path.join(DATA, "signals.db" if fills_origin == "real" else "signals_simulated.db"))
 
 
-def all_signals():
-    s = store.signals(db)
-    if fills_origin == "simulated":
-        s = pd.concat([s, sample_data.simulated_signals(fills_raw)], ignore_index=True)
-    return s
-
-
-def closed_trade_frame():
-    if cv is None or fills.empty:
-        return None
-    s = all_signals()
-    omap = dict(zip(s.dropna(subset=["order_id"])["order_id"], s.dropna(subset=["order_id"])["strategy"]))
-    return trades.closed_trades(fills, cv, omap, SYMBOL)
-
-
-def allocation_status(row):
-    """Presentation label only: allocation and drift decisions are unchanged."""
-    if str(row["note"]).startswith("restore:") or (row["state"] == "OK" and row["alloc_next"] < 1):
-        return "RECOVERY", "cached"
-    state = effects.health_state(float(row["alloc_next"]), row["state"])
-    return state, {"HEALTHY": "ok", "WATCH": "sim", "CRITICAL": "bad"}[state]
-
-
-def status_chip(text, tone):
-    return f'<span class="dg-badge {tone}">{html.escape(str(text))}</span>'
-
-
-def market_is_stale(m):
-    return m.origin == "cached" or (m.origin in ("testnet", "public") and
-                                    pd.Timestamp.now(tz="UTC") - m.end > pd.Timedelta(minutes=15))
-
-
-market_source, market_tone = {"testnet": ("REAL · Delta Demo market data", "real"),
-                              "public": ("REAL · Delta public market data", "real"),
-                              "cached": ("STALE · cached market data", "cached"),
-                              "synthetic": ("SIMULATED market data", "sim")}[md.origin]
-if market_is_stale(md) and md.origin != "cached":
-    market_source, market_tone = "STALE · " + market_source, "cached"
-_hct = closed_trade_frame()
-_hsteps = (allocation.run(_hct["net_pnl"].tolist(), allocation.AllocParams(baseline_n=int(baseline_n),
-           recent_n=int(recent_n), drop=float(drop)))[0] if _hct is not None and len(_hct) else pd.DataFrame())
-strategy_status, strategy_tone = allocation_status(_hsteps.iloc[-1]) if len(_hsteps) else ("INSUFFICIENT HISTORY", "ins")
-fill_text = {"real": "REAL · Demo fills", "simulated": "SIMULATED fills", "unavailable": "Demo fills UNAVAILABLE"}[fills_origin]
-fill_tone = {"real": "real", "simulated": "sim", "unavailable": "ins"}[fills_origin]
-st.markdown(
-    '<header class="dg-header"><div class="dg-header-copy">'
-    '<h1>Drift<span>Guard</span></h1>'
-    '<p class="dg-market">BTCUSD perpetual · Delta Demo · strategy-risk workspace</p>'
-    '<div class="dg-status-row">'
-    + status_chip("STRATEGY · " + strategy_status, strategy_tone)
-    + status_chip(fill_text, fill_tone)
-    + status_chip(market_source, market_tone)
-    + '</div></div><div class="dg-market-summary">'
-    '<p>Last sampled close · USD</p>'
-    f'<strong>${float(md.df["close"].iloc[-1]):,.2f}</strong>'
-    f'<p>{html.escape(ist(md.end))}</p>'
-    '</div></header>', unsafe_allow_html=True)
-
-
 def origin_badge(origin):
     badge({"real": "REAL · Delta Demo account", "simulated": "SIMULATED EXAMPLE DATA",
            "unavailable": "UNAVAILABLE"}[origin], {"real": "real", "simulated": "sim", "unavailable": "bad"}[origin])
-
-
-def sim_offer(key):
-    """No account fills here (e.g. the public link has no key): offer the labelled SIMULATED example."""
-    if fills_origin == "unavailable":
-        st.info("No Delta Demo fills on this link (the account key stays on the team laptop). "
-                "Load the labelled SIMULATED example to see this screen work, or use the allocation replays.")
-        st.button("▶ Show the SIMULATED example", key=key, type="primary",
-                  on_click=lambda: st.session_state.update(dg_use_sim=True))
 
 
 if big_font:
@@ -358,14 +289,11 @@ if demo_on:
                      cv, get_hourly(), regime.hmm_latest(ROOT), (int(recent_n), int(baseline_n), float(drop)), EXAMPLE_PATH)
     st.stop()
 
-MAIN_TABS = ["📈 Market", "🩺 Strategy Health", "🎯 Signals & Fill Check", "⚖️ Paper Allocation",
-             "🟢 Live journey (8 steps)", "💰 Value for Delta"]
-EXTRA_TABS = ["💼 Demo account", "🧭 Regime Matcher", "🔍 Loss Explainer", "⭐ Start here", "🎓 Learn & practise",
-              "🧪 Automated checks"]
-with st.container(key="dg_workspace"):
-    _tabs = st.tabs(MAIN_TABS + (EXTRA_TABS if EXTRAS else []))
-tab_m, tab_h, tab_s, tab_p, tab_f, tab_v = _tabs[:6]
-tab_a, tab_r, tab_x, tab_o, tab_l, tab_j = _tabs[6:] if EXTRAS else [None] * 6
+MAIN_TABS = ["🟢 Live journey (8 steps)", "💰 Value for Delta"]
+EXTRA_TABS = ["🧪 Automated checks", "⭐ Start here", "🎓 Learn & practise", "📈 Market", "💼 Demo account", "🎯 Signals & Fill Check",
+              "🩺 Strategy health", "🧭 Regime Matcher", "🔍 Loss Explainer", "⚖️ Paper allocation"]
+_tabs = st.tabs(MAIN_TABS + (EXTRA_TABS if EXTRAS else []))
+tab_f, tab_v = _tabs[:2]
 
 with tab_f:
     import flow_ui
@@ -375,21 +303,20 @@ with tab_v:
     import value_ui
     value_ui.render()
 
-if EXTRAS:
-    with tab_j:
-        import judge_tests
-        judge_tests.render()
+if not EXTRAS:
+    st.stop()          # the older tools only load when "Show extra tools" is on: faster app, fewer tabs
+tab_j, tab_o, tab_l, tab_m, tab_a, tab_s, tab_h, tab_r, tab_x, tab_p = _tabs[2:]
+with tab_j:
+    import judge_tests
+    judge_tests.render()
 
 # ---------------------------------------------------------------- market
 with tab_m:
-    st.subheader("Market")
-    st.caption("BTCUSD perpetual · 5-minute close · prices from Delta's API")
     badge(md.label, {"testnet": "real", "public": "real", "cached": "cached", "synthetic": "sim"}[md.origin])
-    fig = go.Figure(go.Scatter(x=md.df["time"], y=md.df["close"], mode="lines", line=dict(color="#ff812f", width=2.25),
-                               name="close", hovertemplate="%{x|%d %b %H:%M} UTC<br>$%{y:,.2f}<extra></extra>"))
-    fig.update_layout(template="plotly_dark", height=380, margin=dict(l=12, r=12, t=42, b=20),
-                      paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-                      xaxis=dict(gridcolor="#343d4a"), yaxis=dict(gridcolor="#343d4a", ticksuffix=" USD"),
+    fig = go.Figure(go.Scatter(x=md.df["time"], y=md.df["close"], mode="lines", line=dict(color="#fd7d02", width=1.8),
+                               name="close"))
+    fig.update_layout(template="plotly_dark", height=430, margin=dict(l=10, r=10, t=30, b=10),
+                      paper_bgcolor="#0b1220", plot_bgcolor="#0b1220",
                       title=f"{SYMBOL} perpetual · 5-minute close" + (" · SYNTHETIC" if md.origin == "synthetic" else ""))
     st.plotly_chart(fig, width="stretch")
     c1, c2, c3, c4 = st.columns(4)
@@ -405,41 +332,45 @@ with tab_m:
                 st.write("•", e)
 
 # ---------------------------------------------------------------- account
-if EXTRAS:
-    with tab_a:
-        origin_badge(pos_origin)
-        if acct["errors"]:
-            st.warning("Delta Demo account could not be read: " + " · ".join(acct["errors"])
-                       + ("  — showing SIMULATED example data instead." if use_sim else ""))
-        st.subheader("Open positions")
-        pos = pd.DataFrame(pos_raw)
-        if pos.empty:
-            st.info("No open positions." if pos_origin == "real" else "No position data.")
-        else:
-            keep = [c for c in ["product_symbol", "size", "entry_price", "mark_price", "unrealized_pnl", "realized_pnl", "margin",
-                                "liquidation_price"] if c in pos]
-            pos = pos[keep].copy()
-            for c in keep[1:]:
-                pos[c] = pd.to_numeric(pos[c], errors="coerce")
-            if "unrealized_pnl" in pos:
-                st.metric("Total unrealised P&L (USD)", f"{pos['unrealized_pnl'].sum():+,.4f}")
-                tip("unrealised")
-            st.dataframe(pos, width="stretch", hide_index=True)
-        st.subheader("Recent fills")
-        origin_badge(fills_origin)
-        if fills.empty:
-            st.info("No fills yet." if fills_origin == "real" else "No fill data.")
-        else:
-            show = fills.sort_values("created_at", ascending=False).head(100).copy()
-            show["time (IST)"] = show["created_at"].map(ist)
-            st.dataframe(show[["time (IST)", "order_id", "product_symbol", "side", "size", "price", "commission", "role", "id"]],
-                         width="stretch", hide_index=True)
+with tab_a:
+    origin_badge(pos_origin)
+    if acct["errors"]:
+        st.warning("Delta Demo account could not be read: " + " · ".join(acct["errors"])
+                   + ("  — showing SIMULATED example data instead." if use_sim else ""))
+    st.subheader("Open positions")
+    pos = pd.DataFrame(pos_raw)
+    if pos.empty:
+        st.info("No open positions." if pos_origin == "real" else "No position data.")
+    else:
+        keep = [c for c in ["product_symbol", "size", "entry_price", "mark_price", "unrealized_pnl", "realized_pnl", "margin",
+                            "liquidation_price"] if c in pos]
+        pos = pos[keep].copy()
+        for c in keep[1:]:
+            pos[c] = pd.to_numeric(pos[c], errors="coerce")
+        if "unrealized_pnl" in pos:
+            st.metric("Total unrealised P&L (USD)", f"{pos['unrealized_pnl'].sum():+,.4f}")
+            tip("unrealised")
+        st.dataframe(pos, width="stretch", hide_index=True)
+    st.subheader("Recent fills")
+    origin_badge(fills_origin)
+    if fills.empty:
+        st.info("No fills yet." if fills_origin == "real" else "No fill data.")
+    else:
+        show = fills.sort_values("created_at", ascending=False).head(100).copy()
+        show["time (IST)"] = show["created_at"].map(ist)
+        st.dataframe(show[["time (IST)", "order_id", "product_symbol", "side", "size", "price", "commission", "role", "id"]],
+                     width="stretch", hide_index=True)
 
 # ---------------------------------------------------------------- signals & fill check
+def all_signals():
+    s = store.signals(db)
+    if fills_origin == "simulated":
+        s = pd.concat([s, sample_data.simulated_signals(fills_raw)], ignore_index=True)
+    return s
+
+
 with tab_s:
-    st.subheader("Signals & Fill Check")
     origin_badge(fills_origin)
-    sim_offer("dg_sim_s")
     if fills_origin == "simulated":
         st.caption("Signals entered here are stored in data/signals_simulated.db, separate from your real signal log. "
                    "The last 8 simulated round trips also carry SIMULATED signals (entry and exit).")
@@ -545,6 +476,14 @@ with tab_s:
 
 
 # ---------------------------------------------------------------- shared: closed trades
+def closed_trade_frame():
+    if cv is None or fills.empty:
+        return None
+    s = all_signals()
+    omap = dict(zip(s.dropna(subset=["order_id"])["order_id"], s.dropna(subset=["order_id"])["strategy"]))
+    return trades.closed_trades(fills, cv, omap, SYMBOL)
+
+
 ct = closed_trade_frame()
 strategies = sorted(ct["strategy"].dropna().unique()) if ct is not None else []
 scope_label = lambda name: ("account-level" if name is None else f"strategy '{name}'") + (
@@ -639,11 +578,11 @@ def health_card():
             fig.add_trace(go.Scatter(x=s["trade"], y=s["paper_full"].cumsum(), name="100% paper copy",
                                      line=dict(color="#8a96b0")))
             fig.add_trace(go.Scatter(x=s["trade"], y=s["paper_throttled"].cumsum(), name="DriftGuard-sized copy",
-                                     line=dict(color="#ff812f", width=2.5)))
+                                     line=dict(color="#fd7d02", width=2.5)))
             fig.add_trace(go.Scatter(x=s["trade"], y=s["alloc_applied"], name="allocation", yaxis="y2",
                                      line=dict(color=info["color"], shape="hv", dash="dot")))
             fig.update_layout(template="plotly_dark", height=300, margin=dict(l=10, r=10, t=10, b=10),
-                              paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(20,23,29,.85)",
+                              paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(11,18,32,.85)",
                               xaxis=dict(title="closed trade #", range=[0.5, n + 0.5]), yaxis_title="cumulative P&L (USD)",
                               yaxis2=dict(overlaying="y", side="right", range=[0, 1.05], tickformat=".0%"),
                               legend=dict(orientation="h", y=-0.3))
@@ -672,7 +611,6 @@ with tab_h:
     st.divider()
     st.markdown("##### Drift check on your closed trades")
     origin_badge(fills_origin)
-    sim_offer("dg_sim_h")
     if ct is None:
         st.info("Insufficient history: no fills available." if cv else f"Cannot rebuild trades: {cv_note}")
     else:
@@ -712,11 +650,11 @@ with tab_h:
             rm = drift.rolling_metrics(sel["net_pnl"], int(recent_n))
             fig = go.Figure()
             fig.add_trace(go.Scatter(x=rm["trade"], y=rm["rolling_win_rate"], name=f"rolling win rate ({recent_n})",
-                                     line=dict(color="#ff812f")))
+                                     line=dict(color="#fd7d02")))
             if res.threshold is not None:
                 fig.add_hline(y=res.threshold, line=dict(color="#ef4444", dash="dash"), annotation_text="WATCH threshold")
             fig.update_layout(template="plotly_dark", height=300, margin=dict(l=10, r=10, t=30, b=10),
-                              paper_bgcolor="#1d222b", plot_bgcolor="#1d222b", yaxis_tickformat=".0%",
+                              paper_bgcolor="#0b1220", plot_bgcolor="#0b1220", yaxis_tickformat=".0%",
                               xaxis_title="closed trade #")
             st.plotly_chart(fig, width="stretch")
             view = sel.copy()
@@ -726,105 +664,102 @@ with tab_h:
         st.caption("Net P&L = realised P&L (average-cost method on BTCUSD fills) − commissions.")
 
 # ---------------------------------------------------------------- regime matcher
-if EXTRAS:
-    with tab_r:
-        st.subheader("Market regime now")
-        mh = get_hourly()
-        badge(mh.label, {"testnet": "real", "public": "real", "cached": "cached", "synthetic": "sim"}[mh.origin])
-        lab = regime.label(mh.df)
-        cur = lab.dropna(subset=["regime"]).tail(1)
-        if cur.empty:
-            st.info("Insufficient history: needs at least 8 days of hourly candles.")
-        else:
-            cr = cur.iloc[0]
-            a, b, c, d = st.columns(4)
-            a.metric("Volatility regime (rolling)", cr["regime"])
-            b.metric("Trend (24h)", cr["trend"] or "—")
-            c.metric("24h vol vs 30-day median", f"{cr['vol_ratio']:.2f}×")
-            d.metric("24h volatility (ann.)", f"{cr['vol24']:.0%}")
-            tip("regime")
-            _nit, _nori, _ = get_news()
-            _rel = news.relevant(_nit, since=pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=36), limit=4)
-            if _rel:
-                st.markdown("**Headlines in the last 36 hours (possible context, not proof of cause):**  \n" +
-                            "  \n".join(f"• [{h['title']}]({h['link']}) · {h['source']}" for h in _rel))
-            st.caption(f"As of {ist(cr['time'])}. Rule: STRESS ≥ 1.5× the 30-day median of 24h volatility, ELEVATED ≥ 1.15×, "
-                       "else CALM; trend UP/DOWN when the 24h move exceeds 1.5× the 24h volatility. Named CALM / ELEVATED / STRESS "
-                       "to match the DriftGuard HMMs, whose middle state is medium volatility.")
-        hm = regime.hmm_latest(ROOT)
-        if hm:
-            cols = st.columns(len(hm))
-            for col, (nm, v) in zip(cols, hm.items()):
-                col.metric(f"DriftGuard {nm}", v["regime"], help=str(v["probs"]))
-                col.caption(f"as of {v['as_of']} (daily, causal forward filter; precomputed offline)")
-        fig = go.Figure(go.Scatter(x=lab["time"], y=lab["close"], mode="lines", line=dict(color="#8a96b0", width=1), name="close"))
-        for st_, colr in (("ELEVATED", "#f5a524"), ("STRESS", "#ef4444")):
-            z = lab[lab["regime"] == st_]
-            fig.add_trace(go.Scatter(x=z["time"], y=z["close"], mode="markers", marker=dict(color=colr, size=4), name=st_))
-        fig.update_layout(template="plotly_dark", height=300, margin=dict(l=10, r=10, t=30, b=10), paper_bgcolor="#1d222b",
-                          plot_bgcolor="#1d222b", title="BTCUSD hourly, coloured by regime (30 days)")
-        st.plotly_chart(fig, width="stretch")
-        st.subheader("This strategy in comparable conditions")
-        origin_badge(fills_origin)
-        if ct is None or ct.empty:
-            st.info("Insufficient history: no closed trades.")
-        else:
-            rs = st.selectbox("Strategy", ["Account-level (all closed trades)"] + [f"Strategy: {s}" for s in strategies], key="rs")
-            nm = rs.split(": ", 1)[1] if rs.startswith("Strategy") else None
-            t_sel = ct[ct["strategy"] == nm] if nm else ct
-            tbl, unknown = regime.results_by_regime(t_sel, regime.regime_at(lab, t_sel["open_utc"]))
-            if not cur.empty:
-                row = tbl.set_index("regime").loc[cr["regime"]]
-                if row["verdict"] == "Insufficient history":
-                    st.markdown(f"Market is **{cr['regime']}**. Insufficient history: only {int(row['trades'])} closed trades "
-                                f"({scope_label(nm)}) opened in {cr['regime']} (need 5).")
-                else:
-                    st.markdown(f"Market is **{cr['regime']}**. In comparable periods this {scope_label(nm)} **{row['verdict']}**: "
-                                f"{row['avg_net_pnl']:+,.2f} USD per trade over {int(row['trades'])} trades, "
-                                f"win rate {row['win_rate']:.0%}.")
-            st.dataframe(tbl, hide_index=True, width="stretch")
-            if unknown:
-                st.caption(f"{unknown} trade(s) opened before the regime history starts, so they are not counted.")
+with tab_r:
+    st.subheader("Market regime now")
+    mh = get_hourly()
+    badge(mh.label, {"testnet": "real", "public": "real", "cached": "cached", "synthetic": "sim"}[mh.origin])
+    lab = regime.label(mh.df)
+    cur = lab.dropna(subset=["regime"]).tail(1)
+    if cur.empty:
+        st.info("Insufficient history: needs at least 8 days of hourly candles.")
+    else:
+        cr = cur.iloc[0]
+        a, b, c, d = st.columns(4)
+        a.metric("Volatility regime (rolling)", cr["regime"])
+        b.metric("Trend (24h)", cr["trend"] or "—")
+        c.metric("24h vol vs 30-day median", f"{cr['vol_ratio']:.2f}×")
+        d.metric("24h volatility (ann.)", f"{cr['vol24']:.0%}")
+        tip("regime")
+        _nit, _nori, _ = get_news()
+        _rel = news.relevant(_nit, since=pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=36), limit=4)
+        if _rel:
+            st.markdown("**Headlines in the last 36 hours (possible context, not proof of cause):**  \n" +
+                        "  \n".join(f"• [{h['title']}]({h['link']}) · {h['source']}" for h in _rel))
+        st.caption(f"As of {ist(cr['time'])}. Rule: STRESS ≥ 1.5× the 30-day median of 24h volatility, ELEVATED ≥ 1.15×, "
+                   "else CALM; trend UP/DOWN when the 24h move exceeds 1.5× the 24h volatility. Named CALM / ELEVATED / STRESS "
+                   "to match the DriftGuard HMMs, whose middle state is medium volatility.")
+    hm = regime.hmm_latest(ROOT)
+    if hm:
+        cols = st.columns(len(hm))
+        for col, (nm, v) in zip(cols, hm.items()):
+            col.metric(f"DriftGuard {nm}", v["regime"], help=str(v["probs"]))
+            col.caption(f"as of {v['as_of']} (daily, causal forward filter; precomputed offline)")
+    fig = go.Figure(go.Scatter(x=lab["time"], y=lab["close"], mode="lines", line=dict(color="#8a96b0", width=1), name="close"))
+    for st_, colr in (("ELEVATED", "#f5a524"), ("STRESS", "#ef4444")):
+        z = lab[lab["regime"] == st_]
+        fig.add_trace(go.Scatter(x=z["time"], y=z["close"], mode="markers", marker=dict(color=colr, size=4), name=st_))
+    fig.update_layout(template="plotly_dark", height=300, margin=dict(l=10, r=10, t=30, b=10), paper_bgcolor="#0b1220",
+                      plot_bgcolor="#0b1220", title="BTCUSD hourly, coloured by regime (30 days)")
+    st.plotly_chart(fig, width="stretch")
+    st.subheader("This strategy in comparable conditions")
+    origin_badge(fills_origin)
+    if ct is None or ct.empty:
+        st.info("Insufficient history: no closed trades.")
+    else:
+        rs = st.selectbox("Strategy", ["Account-level (all closed trades)"] + [f"Strategy: {s}" for s in strategies], key="rs")
+        nm = rs.split(": ", 1)[1] if rs.startswith("Strategy") else None
+        t_sel = ct[ct["strategy"] == nm] if nm else ct
+        tbl, unknown = regime.results_by_regime(t_sel, regime.regime_at(lab, t_sel["open_utc"]))
+        if not cur.empty:
+            row = tbl.set_index("regime").loc[cr["regime"]]
+            if row["verdict"] == "Insufficient history":
+                st.markdown(f"Market is **{cr['regime']}**. Insufficient history: only {int(row['trades'])} closed trades "
+                            f"({scope_label(nm)}) opened in {cr['regime']} (need 5).")
+            else:
+                st.markdown(f"Market is **{cr['regime']}**. In comparable periods this {scope_label(nm)} **{row['verdict']}**: "
+                            f"{row['avg_net_pnl']:+,.2f} USD per trade over {int(row['trades'])} trades, "
+                            f"win rate {row['win_rate']:.0%}.")
+        st.dataframe(tbl, hide_index=True, width="stretch")
+        if unknown:
+            st.caption(f"{unknown} trade(s) opened before the regime history starts, so they are not counted.")
 
 # ---------------------------------------------------------------- loss explainer
-if EXTRAS:
-    with tab_x:
-        origin_badge(fills_origin)
-        st.caption("For a closed BTCUSD round trip with one entry order and one exit order. Components add up to net P&L.")
-        tip("loss_parts")
-        if ct is None or ct.empty:
-            st.info("No closed trades yet.")
+with tab_x:
+    origin_badge(fills_origin)
+    st.caption("For a closed BTCUSD round trip with one entry order and one exit order. Components add up to net P&L.")
+    tip("loss_parts")
+    if ct is None or ct.empty:
+        st.info("No closed trades yet.")
+    else:
+        s_all = all_signals()
+        linked_orders = set(s_all["order_id"].dropna())
+        cand = ct[ct["orders"].map(lambda o: any(x in linked_orders for x in o.split(",")))]
+        if cand.empty:
+            st.info("No closed trade has a linked signal yet. Record a signal, place and close the trade, then link both orders.")
         else:
-            s_all = all_signals()
-            linked_orders = set(s_all["order_id"].dropna())
-            cand = ct[ct["orders"].map(lambda o: any(x in linked_orders for x in o.split(",")))]
-            if cand.empty:
-                st.info("No closed trade has a linked signal yet. Record a signal, place and close the trade, then link both orders.")
+            i = st.selectbox("Trade", cand.index[::-1],
+                             format_func=lambda k: f"closed {ist(cand.loc[k, 'close_utc'])} · net {cand.loc[k, 'net_pnl']:+.2f} USD")
+            tr = cand.loc[i]
+            fund = explain.funding_for(acct.get("wallet"), SYMBOL, tr["open_utc"], tr["close_utc"]) if fills_origin == "real" else None
+            out, err = explain.explain(tr, fills, s_all, cv, fund)
+            if err:
+                st.warning(err)
             else:
-                i = st.selectbox("Trade", cand.index[::-1],
-                                 format_func=lambda k: f"closed {ist(cand.loc[k, 'close_utc'])} · net {cand.loc[k, 'net_pnl']:+.2f} USD")
-                tr = cand.loc[i]
-                fund = explain.funding_for(acct.get("wallet"), SYMBOL, tr["open_utc"], tr["close_utc"]) if fills_origin == "real" else None
-                out, err = explain.explain(tr, fills, s_all, cv, fund)
-                if err:
-                    st.warning(err)
-                else:
-                    st.markdown(f"**{out['direction'].upper()} {out['qty_btc']:.4f} BTC** · entry fill {out['entry_fill']:,.2f} → "
-                                f"exit fill {out['exit_fill']:,.2f}")
-                    tb = out["table"].copy()
-                    tb["usd"] = tb["usd"].map(lambda v: f"{v:+,.4f}")
-                    st.dataframe(tb, hide_index=True, width="stretch")
-                    a, b, c = st.columns(3)
-                    a.metric("Sum of components", f"{out['sum']:+,.4f}")
-                    b.metric("Net P&L", f"{out['net_pnl']:+,.4f}")
-                    c.metric("Residual", f"{out['residual']:+,.6f}")
-                    for fl in out["flags"]:
-                        st.warning(fl)
-                    st.caption("Vega and theta: not applicable to perpetuals. Kept for an options replay when option data is available.")
+                st.markdown(f"**{out['direction'].upper()} {out['qty_btc']:.4f} BTC** · entry fill {out['entry_fill']:,.2f} → "
+                            f"exit fill {out['exit_fill']:,.2f}")
+                tb = out["table"].copy()
+                tb["usd"] = tb["usd"].map(lambda v: f"{v:+,.4f}")
+                st.dataframe(tb, hide_index=True, width="stretch")
+                a, b, c = st.columns(3)
+                a.metric("Sum of components", f"{out['sum']:+,.4f}")
+                b.metric("Net P&L", f"{out['net_pnl']:+,.4f}")
+                c.metric("Residual", f"{out['residual']:+,.6f}")
+                for fl in out["flags"]:
+                    st.warning(fl)
+                st.caption("Vega and theta: not applicable to perpetuals. Kept for an options replay when option data is available.")
 
 # ---------------------------------------------------------------- paper allocation
 with tab_p:
-    st.subheader("Paper Allocation")
     st.caption("Recommended size of the NEXT trade. The full-size paper copy keeps trading at 100% so recovery evidence keeps coming.")
     params = allocation.AllocParams(baseline_n=int(baseline_n), recent_n=int(recent_n), drop=float(drop))
     src = st.radio("Trade stream", ["Your closed trades (account-level)", "Replay: sustained deterioration (SIMULATED)",
@@ -850,11 +785,11 @@ with tab_p:
         fig = go.Figure()
         fig.add_trace(go.Scatter(x=stp["trade"], y=stp["paper_full"].cumsum(), name="100% paper copy", line=dict(color="#8a96b0")))
         fig.add_trace(go.Scatter(x=stp["trade"], y=stp["paper_throttled"].cumsum(), name="throttled paper copy",
-                                 line=dict(color="#ff812f", width=2.5)))
+                                 line=dict(color="#fd7d02", width=2.5)))
         fig.add_trace(go.Scatter(x=stp["trade"], y=stp["alloc_applied"], name="allocation", yaxis="y2",
                                  line=dict(color="#22c55e", shape="hv", dash="dot")))
-        fig.update_layout(template="plotly_dark", height=340, margin=dict(l=10, r=10, t=30, b=10), paper_bgcolor="#1d222b",
-                          plot_bgcolor="#1d222b", xaxis_title="closed trade #", yaxis_title="cumulative P&L (USD)",
+        fig.update_layout(template="plotly_dark", height=340, margin=dict(l=10, r=10, t=30, b=10), paper_bgcolor="#0b1220",
+                          plot_bgcolor="#0b1220", xaxis_title="closed trade #", yaxis_title="cumulative P&L (USD)",
                           yaxis2=dict(overlaying="y", side="right", range=[0, 1.05], tickformat=".0%", title="allocation"),
                           legend=dict(orientation="h"))
         st.plotly_chart(fig, width="stretch", key=chart_key)
@@ -897,177 +832,175 @@ with tab_p:
 
 
 # ---------------------------------------------------------------- start here (filled last, shown first)
-if EXTRAS:
-    with tab_o:
-        effects.fx("hero", key="dgfx_hero", effects_on=effects_on, offline=offline_mode, cfg=fx_cfg, height=150,
-                   title="Is it the strategy, the market, or the execution?",
-                   subtitle="DriftGuard watches a BTCUSD strategy's results, the market's mood and every fill, "
-                            "then sizes the next trade: 100% → 70% → 40%, and back up when the evidence returns.")
-        with st.container(border=True):
-            st.markdown("#### 🧭 What just happened?")
-            try:
-                _lab = regime.label(get_hourly().df).dropna(subset=["regime"]).iloc[-1]
-                _ni, _no, _ = get_news()
-                _hl = news.relevant(_ni, since=pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=36), limit=3)
-                _r0 = drift.evaluate(ct["net_pnl"], int(recent_n), int(baseline_n), float(drop)) if ct is not None and not ct.empty else None
-                _st0 = allocation.run(ct["net_pnl"].tolist(), allocation.AllocParams(baseline_n=int(baseline_n), recent_n=int(recent_n),
-                                      drop=float(drop)))[0] if ct is not None and not ct.empty else pd.DataFrame()
-                _chg = (md.df["close"].iloc[-1] / md.df["close"].iloc[0] - 1) * 100
-                for line in coach.what_happened(_lab["regime"], float(_lab["vol_ratio"]), _chg, _lab["trend"],
-                                                _r0.status if _r0 else None, _r0 and _r0.baseline_win_rate,
-                                                _r0 and _r0.recent_win_rate,
-                                                None if _st0.empty else float(_st0["alloc_next"].iloc[-1]), _hl):
-                    st.markdown(line)
-                st.caption(f"Market: {get_hourly().label} · Strategy: {fills_origin.upper()} trades · Headlines: {_no}")
-            except Exception as _e:  # noqa: BLE001 - the overview must never break the page
-                st.info(f"Summary unavailable: {_e}")
-        st.subheader("Three questions DriftGuard answers")
-        origin_badge(fills_origin)
-        if fills_origin == "simulated":
-            st.caption("Your Delta Demo account has no closed trades yet, so these answers use the SIMULATED example account. "
-                       "Turn off the sidebar switch to see only your real account.")
-        q1, q2, q3 = st.columns(3)
-        with q1:
-            st.markdown("#### 1 · Is the strategy weakening?")
-            if ct is None or ct.empty:
-                st.info("Insufficient history: no closed trades yet.")
+with tab_o:
+    effects.fx("hero", key="dgfx_hero", effects_on=effects_on, offline=offline_mode, cfg=fx_cfg, height=150,
+               title="Is it the strategy, the market, or the execution?",
+               subtitle="DriftGuard watches a BTCUSD strategy's results, the market's mood and every fill, "
+                        "then sizes the next trade: 100% → 70% → 40%, and back up when the evidence returns.")
+    with st.container(border=True):
+        st.markdown("#### 🧭 What just happened?")
+        try:
+            _lab = regime.label(get_hourly().df).dropna(subset=["regime"]).iloc[-1]
+            _ni, _no, _ = get_news()
+            _hl = news.relevant(_ni, since=pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=36), limit=3)
+            _r0 = drift.evaluate(ct["net_pnl"], int(recent_n), int(baseline_n), float(drop)) if ct is not None and not ct.empty else None
+            _st0 = allocation.run(ct["net_pnl"].tolist(), allocation.AllocParams(baseline_n=int(baseline_n), recent_n=int(recent_n),
+                                  drop=float(drop)))[0] if ct is not None and not ct.empty else pd.DataFrame()
+            _chg = (md.df["close"].iloc[-1] / md.df["close"].iloc[0] - 1) * 100
+            for line in coach.what_happened(_lab["regime"], float(_lab["vol_ratio"]), _chg, _lab["trend"],
+                                            _r0.status if _r0 else None, _r0 and _r0.baseline_win_rate,
+                                            _r0 and _r0.recent_win_rate,
+                                            None if _st0.empty else float(_st0["alloc_next"].iloc[-1]), _hl):
+                st.markdown(line)
+            st.caption(f"Market: {get_hourly().label} · Strategy: {fills_origin.upper()} trades · Headlines: {_no}")
+        except Exception as _e:  # noqa: BLE001 - the overview must never break the page
+            st.info(f"Summary unavailable: {_e}")
+    st.subheader("Three questions DriftGuard answers")
+    origin_badge(fills_origin)
+    if fills_origin == "simulated":
+        st.caption("Your Delta Demo account has no closed trades yet, so these answers use the SIMULATED example account. "
+                   "Turn off the sidebar switch to see only your real account.")
+    q1, q2, q3 = st.columns(3)
+    with q1:
+        st.markdown("#### 1 · Is the strategy weakening?")
+        if ct is None or ct.empty:
+            st.info("Insufficient history: no closed trades yet.")
+        else:
+            r0 = drift.evaluate(ct["net_pnl"], int(recent_n), int(baseline_n), float(drop))
+            badge({"OK": "OK", "WATCH": "WATCH", "INSUFFICIENT": "Insufficient history"}[r0.status],
+                  {"OK": "ok", "WATCH": "watch", "INSUFFICIENT": "ins"}[r0.status])
+            if r0.status != "INSUFFICIENT":
+                st.markdown(f"Win rate fell from **{r0.baseline_win_rate:.0%}** (previous {baseline_n} trades) to "
+                            f"**{r0.recent_win_rate:.0%}** (last {recent_n}). Alarm line: "
+                            f"{r0.baseline_win_rate:.0%} × (1 − {drop:.0%}) = **{r0.threshold:.0%}**.")
             else:
-                r0 = drift.evaluate(ct["net_pnl"], int(recent_n), int(baseline_n), float(drop))
-                badge({"OK": "OK", "WATCH": "WATCH", "INSUFFICIENT": "Insufficient history"}[r0.status],
-                      {"OK": "ok", "WATCH": "watch", "INSUFFICIENT": "ins"}[r0.status])
-                if r0.status != "INSUFFICIENT":
-                    st.markdown(f"Win rate fell from **{r0.baseline_win_rate:.0%}** (previous {baseline_n} trades) to "
-                                f"**{r0.recent_win_rate:.0%}** (last {recent_n}). Alarm line: "
-                                f"{r0.baseline_win_rate:.0%} × (1 − {drop:.0%}) = **{r0.threshold:.0%}**.")
-                else:
-                    st.markdown(r0.message)
-                st0, ch0 = allocation.run(ct["net_pnl"].tolist(),
-                                          allocation.AllocParams(baseline_n=int(baseline_n), recent_n=int(recent_n), drop=float(drop)))
-                if not st0.empty:
-                    st.metric("Recommended size of next trade", f"{st0['alloc_next'].iloc[-1]:.0%}")
-                st.caption("Details: 🩺 Strategy health and ⚖️ Paper allocation tabs.")
-        with q2:
-            st.markdown("#### 2 · Have market conditions changed?")
-            try:
-                lab0 = regime.label(get_hourly().df).dropna(subset=["regime"])
-                c0 = lab0.iloc[-1]
-                badge(c0["regime"], {"CALM": "ok", "ELEVATED": "watch", "STRESS": "bad"}[c0["regime"]])
-                prev = lab0[lab0["time"] <= c0["time"] - pd.Timedelta(days=7)]
-                was = prev.iloc[-1]["regime"] if len(prev) else None
-                st.markdown(f"BTCUSD volatility is **{c0['vol_ratio']:.2f}×** its 30-day normal; trend **{c0['trend']}**."
-                            + (f" A week ago it was **{was}**." if was else ""))
-                hm0 = regime.hmm_latest(ROOT)
-                if hm0:
-                    st.markdown("Trained models: " + ", ".join(f"{k} → **{v['regime']}**" for k, v in hm0.items()))
-            except Exception as e:  # noqa: BLE001 - overview must never break the page
-                st.info(f"Regime unavailable: {e}")
-            st.caption("Details: 🧭 Regime Matcher tab.")
-        with q3:
-            st.markdown("#### 3 · What contributed to the loss?")
-            shown = False
-            if ct is not None and not ct.empty and cv:
-                s0 = all_signals()
-                lk = set(s0["order_id"].dropna())
-                cand0 = ct[ct["orders"].map(lambda o: all(x in lk for x in o.split(",")))]
-                for _, tr0 in cand0.iloc[::-1].iterrows():
-                    out0, err0 = explain.explain(tr0, fills, s0, cv, None)
-                    if out0:
-                        st.markdown(f"Latest explained trade: net **{out0['net_pnl']:+.2f} USD**")
-                        tb0 = out0["table"][["component", "usd"]].copy()
-                        tb0["usd"] = tb0["usd"].map(lambda v: f"{v:+.2f}")
-                        st.dataframe(tb0, hide_index=True, width="stretch")
-                        shown = True
-                        break
-            if not shown:
-                st.info("No closed trade with recorded signals yet.")
-            st.caption("Details: 🔍 Loss Explainer and 🎯 Fill Check tabs.")
-        st.divider()
-        st.markdown("**How to demo:** record a signal → place the order by hand in Delta Demo → link it → Fill Check shows the "
-                    "slippage → Strategy health watches the win rate → Paper allocation shows how much to trade next.")
+                st.markdown(r0.message)
+            st0, ch0 = allocation.run(ct["net_pnl"].tolist(),
+                                      allocation.AllocParams(baseline_n=int(baseline_n), recent_n=int(recent_n), drop=float(drop)))
+            if not st0.empty:
+                st.metric("Recommended size of next trade", f"{st0['alloc_next'].iloc[-1]:.0%}")
+            st.caption("Details: 🩺 Strategy health and ⚖️ Paper allocation tabs.")
+    with q2:
+        st.markdown("#### 2 · Have market conditions changed?")
+        try:
+            lab0 = regime.label(get_hourly().df).dropna(subset=["regime"])
+            c0 = lab0.iloc[-1]
+            badge(c0["regime"], {"CALM": "ok", "ELEVATED": "watch", "STRESS": "bad"}[c0["regime"]])
+            prev = lab0[lab0["time"] <= c0["time"] - pd.Timedelta(days=7)]
+            was = prev.iloc[-1]["regime"] if len(prev) else None
+            st.markdown(f"BTCUSD volatility is **{c0['vol_ratio']:.2f}×** its 30-day normal; trend **{c0['trend']}**."
+                        + (f" A week ago it was **{was}**." if was else ""))
+            hm0 = regime.hmm_latest(ROOT)
+            if hm0:
+                st.markdown("Trained models: " + ", ".join(f"{k} → **{v['regime']}**" for k, v in hm0.items()))
+        except Exception as e:  # noqa: BLE001 - overview must never break the page
+            st.info(f"Regime unavailable: {e}")
+        st.caption("Details: 🧭 Regime Matcher tab.")
+    with q3:
+        st.markdown("#### 3 · What contributed to the loss?")
+        shown = False
+        if ct is not None and not ct.empty and cv:
+            s0 = all_signals()
+            lk = set(s0["order_id"].dropna())
+            cand0 = ct[ct["orders"].map(lambda o: all(x in lk for x in o.split(",")))]
+            for _, tr0 in cand0.iloc[::-1].iterrows():
+                out0, err0 = explain.explain(tr0, fills, s0, cv, None)
+                if out0:
+                    st.markdown(f"Latest explained trade: net **{out0['net_pnl']:+.2f} USD**")
+                    tb0 = out0["table"][["component", "usd"]].copy()
+                    tb0["usd"] = tb0["usd"].map(lambda v: f"{v:+.2f}")
+                    st.dataframe(tb0, hide_index=True, width="stretch")
+                    shown = True
+                    break
+        if not shown:
+            st.info("No closed trade with recorded signals yet.")
+        st.caption("Details: 🔍 Loss Explainer and 🎯 Fill Check tabs.")
+    st.divider()
+    st.markdown("**How to demo:** record a signal → place the order by hand in Delta Demo → link it → Fill Check shows the "
+                "slippage → Strategy health watches the win rate → Paper allocation shows how much to trade next.")
 
 # ---------------------------------------------------------------- learn & practise (beginner coach)
-if EXTRAS:
-    with tab_l:
-        st.subheader("Learn & practise: a crypto risk coach")
-        st.caption("DriftGuard explains and suggests. It never moves money and only sends an order when you click Send (Delta Demo testnet).")
+with tab_l:
+    st.subheader("Learn & practise: a crypto risk coach")
+    st.caption("DriftGuard explains and suggests. It never moves money and only sends an order when you click Send (Delta Demo testnet).")
 
-        st.markdown("#### 1 · Paper strategy on real Delta prices")
-        p80 = get_hourly80()
-        badge({"testnet": "REAL prices · Delta Demo (testnet) · PAPER trades", "public": "REAL prices · Delta India public · PAPER trades",
-               "cached": f"Saved real prices · PAPER trades ({p80.fetched_utc})", "synthetic": "SIMULATED prices · PAPER trades"}[p80.origin],
-              "real" if p80.origin in ("testnet", "public") else ("cached" if p80.origin == "cached" else "sim"))
-        ptr, popen = paper_trades()
-        if ptr.empty:
-            st.info("Not enough candles for the paper strategy yet.")
-        else:
-            pr = drift.evaluate(ptr["net_pnl"], int(recent_n), int(baseline_n), float(drop))
-            a, b, c, d = st.columns(4)
-            a.metric("Paper trades", len(ptr))
-            b.metric("Net P&L (0.01 BTC each)", f"{ptr['net_pnl'].sum():+,.2f} USD")
-            c.metric("Win rate", f"{(ptr['net_pnl'] > 0).mean():.0%}")
-            d.metric("DriftGuard health", {"OK": "OK", "WATCH": "WATCH", "INSUFFICIENT": "Too few trades"}[pr.status])
-            st.markdown("Strategy: **EMA(12) vs EMA(48) on hourly BTCUSD**: long when the fast average is above the slow one, "
-                        "short when below; each flip closes the trade. Fills at the next candle's open, with an assumed "
-                        "0.02% slippage and 0.05% taker fee per side.")
-            tip("paper_strategy")
-            eq = ptr["net_pnl"].cumsum()
-            fig = go.Figure(go.Scatter(x=ptr["close_utc"], y=eq, mode="lines+markers", line=dict(color="#ff812f"),
-                                       name="cumulative paper P&L"))
-            fig.update_layout(template="plotly_dark", height=260, margin=dict(l=10, r=10, t=10, b=10),
-                              paper_bgcolor="#1d222b", plot_bgcolor="#1d222b", yaxis_title="USD")
-            st.plotly_chart(fig, width="stretch", key="paper_eq")
-            if popen:
-                st.caption(f"Open paper position: {popen['side']} from {popen['entry']:,.1f} since {ist(popen['since_utc'])}, "
-                           f"unrealised {popen['unrealised']:+.2f} USD.")
-            st.caption("This real-price paper strategy is also a replay option on the 🩺 Strategy health card.")
+    st.markdown("#### 1 · Paper strategy on real Delta prices")
+    p80 = get_hourly80()
+    badge({"testnet": "REAL prices · Delta Demo (testnet) · PAPER trades", "public": "REAL prices · Delta India public · PAPER trades",
+           "cached": f"Saved real prices · PAPER trades ({p80.fetched_utc})", "synthetic": "SIMULATED prices · PAPER trades"}[p80.origin],
+          "real" if p80.origin in ("testnet", "public") else ("cached" if p80.origin == "cached" else "sim"))
+    ptr, popen = paper_trades()
+    if ptr.empty:
+        st.info("Not enough candles for the paper strategy yet.")
+    else:
+        pr = drift.evaluate(ptr["net_pnl"], int(recent_n), int(baseline_n), float(drop))
+        a, b, c, d = st.columns(4)
+        a.metric("Paper trades", len(ptr))
+        b.metric("Net P&L (0.01 BTC each)", f"{ptr['net_pnl'].sum():+,.2f} USD")
+        c.metric("Win rate", f"{(ptr['net_pnl'] > 0).mean():.0%}")
+        d.metric("DriftGuard health", {"OK": "OK", "WATCH": "WATCH", "INSUFFICIENT": "Too few trades"}[pr.status])
+        st.markdown("Strategy: **EMA(12) vs EMA(48) on hourly BTCUSD**: long when the fast average is above the slow one, "
+                    "short when below; each flip closes the trade. Fills at the next candle's open, with an assumed "
+                    "0.02% slippage and 0.05% taker fee per side.")
+        tip("paper_strategy")
+        eq = ptr["net_pnl"].cumsum()
+        fig = go.Figure(go.Scatter(x=ptr["close_utc"], y=eq, mode="lines+markers", line=dict(color="#fd7d02"),
+                                   name="cumulative paper P&L"))
+        fig.update_layout(template="plotly_dark", height=260, margin=dict(l=10, r=10, t=10, b=10),
+                          paper_bgcolor="#0b1220", plot_bgcolor="#0b1220", yaxis_title="USD")
+        st.plotly_chart(fig, width="stretch", key="paper_eq")
+        if popen:
+            st.caption(f"Open paper position: {popen['side']} from {popen['entry']:,.1f} since {ist(popen['since_utc'])}, "
+                       f"unrealised {popen['unrealised']:+.2f} USD.")
+        st.caption("This real-price paper strategy is also a replay option on the 🩺 Strategy health card.")
 
-        st.markdown("#### 2 · Position-size helper (beginner safety rails)")
-        tip("sizing")
-        last_px = float(md.df["close"].iloc[-1])
-        try:
-            lab_now = regime.label(get_hourly().df).dropna(subset=["regime"]).iloc[-1]["regime"]
-        except Exception:  # noqa: BLE001
-            lab_now = None
-        c1, c2, c3, c4 = st.columns(4)
-        acct_usd = c1.number_input("Account size (USD)", 10.0, 1e7, 1000.0, 50.0, key="ps_acct")
-        risk_pct = c2.number_input("Max loss on this trade (% of account)", 0.1, 20.0, 1.0, 0.1, key="ps_risk")
-        stop_pct = c3.number_input("Stop-loss distance (%)", 0.1, 50.0, 2.0, 0.1, key="ps_stop")
-        lev = c4.number_input("Leverage (×)", 1.0, 100.0, 3.0, 1.0, key="ps_lev")
-        adj = st.toggle(f"Trade smaller when the market is wild (now: {lab_now or 'unknown'})", value=True, key="ps_adj")
-        mult = coach.regime_multiplier(lab_now, 1.0) if adj else 1.0
-        try:
-            ps = coach.position_size(acct_usd, risk_pct, stop_pct, last_px, lev, cv or demo.DEFAULT_CV, mult)
-            a, b, c, d = st.columns(4)
-            a.metric("Suggested size", f"{ps['contracts']} contracts", help=f"= {ps['btc']:.3f} BTC (1 contract = 0.001 BTC)")
-            b.metric("Position value", f"{ps['notional']:,.0f} USD")
-            c.metric("Margin needed", f"{ps['margin']:,.0f} USD")
-            d.metric("Loss if stop is hit", f"{ps['max_loss_at_stop']:,.2f} USD")
-            st.caption(f"{ps['contracts']} contracts = {ps['btc']:.3f} BTC at BTC {last_px:,.1f}. Rough liquidation distance at {lev:g}× ≈ {ps['liq_move_pct']:.0f}% "
-                       "(real liquidation comes a bit earlier because of maintenance margin and fees).")
-            for w in ps["warnings"]:
-                st.warning(w)
-        except ValueError as e:
-            st.error(str(e))
+    st.markdown("#### 2 · Position-size helper (beginner safety rails)")
+    tip("sizing")
+    last_px = float(md.df["close"].iloc[-1])
+    try:
+        lab_now = regime.label(get_hourly().df).dropna(subset=["regime"]).iloc[-1]["regime"]
+    except Exception:  # noqa: BLE001
+        lab_now = None
+    c1, c2, c3, c4 = st.columns(4)
+    acct_usd = c1.number_input("Account size (USD)", 10.0, 1e7, 1000.0, 50.0, key="ps_acct")
+    risk_pct = c2.number_input("Max loss on this trade (% of account)", 0.1, 20.0, 1.0, 0.1, key="ps_risk")
+    stop_pct = c3.number_input("Stop-loss distance (%)", 0.1, 50.0, 2.0, 0.1, key="ps_stop")
+    lev = c4.number_input("Leverage (×)", 1.0, 100.0, 3.0, 1.0, key="ps_lev")
+    adj = st.toggle(f"Trade smaller when the market is wild (now: {lab_now or 'unknown'})", value=True, key="ps_adj")
+    mult = coach.regime_multiplier(lab_now, 1.0) if adj else 1.0
+    try:
+        ps = coach.position_size(acct_usd, risk_pct, stop_pct, last_px, lev, cv or demo.DEFAULT_CV, mult)
+        a, b, c, d = st.columns(4)
+        a.metric("Suggested size", f"{ps['contracts']} contracts", help=f"= {ps['btc']:.3f} BTC (1 contract = 0.001 BTC)")
+        b.metric("Position value", f"{ps['notional']:,.0f} USD")
+        c.metric("Margin needed", f"{ps['margin']:,.0f} USD")
+        d.metric("Loss if stop is hit", f"{ps['max_loss_at_stop']:,.2f} USD")
+        st.caption(f"{ps['contracts']} contracts = {ps['btc']:.3f} BTC at BTC {last_px:,.1f}. Rough liquidation distance at {lev:g}× ≈ {ps['liq_move_pct']:.0f}% "
+                   "(real liquidation comes a bit earlier because of maintenance margin and fees).")
+        for w in ps["warnings"]:
+            st.warning(w)
+    except ValueError as e:
+        st.error(str(e))
 
-        st.markdown("#### 3 · Crypto news (context, not signals)")
-        nitems, norigin, _ = get_news()
-        badge({"live": "LIVE headlines · CoinDesk, Cointelegraph, Decrypt (RSS)"}.get(norigin, f"Headlines · {norigin}"),
-              "real" if norigin == "live" else ("cached" if norigin.startswith("cached") else "bad"))
-        tip("news")
-        rel = news.relevant(nitems, limit=10)
-        if not rel:
-            st.info("No headlines available (offline and nothing saved yet).")
-        for h in rel:
-            tags = " · ".join(t for t in h["tags"] if t != "Bitcoin")
-            when = ist(pd.Timestamp(h["time_utc"])) if h.get("time_utc") else ""
-            st.markdown(f"- [{h['title']}]({h['link']}) <span style='color:#8a96b0'>· {h['source']} · {when}"
-                        f"{' · ' + tags if tags else ''}</span>", unsafe_allow_html=True)
+    st.markdown("#### 3 · Crypto news (context, not signals)")
+    nitems, norigin, _ = get_news()
+    badge({"live": "LIVE headlines · CoinDesk, Cointelegraph, Decrypt (RSS)"}.get(norigin, f"Headlines · {norigin}"),
+          "real" if norigin == "live" else ("cached" if norigin.startswith("cached") else "bad"))
+    tip("news")
+    rel = news.relevant(nitems, limit=10)
+    if not rel:
+        st.info("No headlines available (offline and nothing saved yet).")
+    for h in rel:
+        tags = " · ".join(t for t in h["tags"] if t != "Bitcoin")
+        when = ist(pd.Timestamp(h["time_utc"])) if h.get("time_utc") else ""
+        st.markdown(f"- [{h['title']}]({h['link']}) <span style='color:#8a96b0'>· {h['source']} · {when}"
+                    f"{' · ' + tags if tags else ''}</span>", unsafe_allow_html=True)
 
-        st.markdown("#### 4 · Crypto terms, in plain English")
-        q = st.text_input("Search a term", key="gl_q", placeholder="e.g. funding, leverage, liquidation")
-        for term, (meaning, why) in coach.GLOSSARY.items():
-            if q and q.lower() not in (term + meaning + why).lower():
-                continue
-            with st.expander(term):
-                st.markdown(f"{meaning}\n\n**Why it matters:** {why}")
+    st.markdown("#### 4 · Crypto terms, in plain English")
+    q = st.text_input("Search a term", key="gl_q", placeholder="e.g. funding, leverage, liquidation")
+    for term, (meaning, why) in coach.GLOSSARY.items():
+        if q and q.lower() not in (term + meaning + why).lower():
+            continue
+        with st.expander(term):
+            st.markdown(f"{meaning}\n\n**Why it matters:** {why}")
 

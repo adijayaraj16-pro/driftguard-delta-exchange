@@ -1,36 +1,12 @@
 [theme]
 base = "dark"
-primaryColor = "#FF812F"
-backgroundColor = "#14171D"
-secondaryBackgroundColor = "#1D222B"
-textColor = "#F1F3F5"
-borderColor = "#343D4A"
-baseRadius = "8px"
-font = "Aileron, sans-serif"
-headingFont = "Aileron, sans-serif"
-baseFontSize = 16
-
-[[theme.fontFaces]]
-family = "Aileron"
-url = "app/static/fonts/aileron-latin-400-normal.woff2"
-weight = 400
-style = "normal"
-
-[[theme.fontFaces]]
-family = "Aileron"
-url = "app/static/fonts/aileron-latin-600-normal.woff2"
-weight = 600
-style = "normal"
-
-[[theme.fontFaces]]
-family = "Aileron"
-url = "app/static/fonts/aileron-latin-700-normal.woff2"
-weight = 700
-style = "normal"
+primaryColor = "#fd7d02"
+backgroundColor = "#0b1220"
+secondaryBackgroundColor = "#111a2e"
+textColor = "#e6ebf5"
 
 [server]
 headless = true
-enableStaticServing = true
 
 [browser]
 gatherUsageStats = false

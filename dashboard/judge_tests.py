@@ -154,27 +154,6 @@ def _run_suite():
     return pd.DataFrame(rows), time.time() - t0, p.stdout.strip().splitlines()[-1] if p.stdout.strip() else ""
 
 
-SAVED = DASH / "tests" / "last_results.json"
-
-
-def save_results():
-    """Run the suite once (locally or in CI) and save the results the app shows read-only."""
-    import json
-    df, secs, summary = _run_suite()
-    SAVED.write_text(json.dumps({"ran_utc": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()), "secs": secs,
-                                 "summary": summary, "rows": df.to_dict("records")}, indent=1), encoding="utf-8")
-    return summary
-
-
-def _saved():
-    import json
-    try:
-        d = json.loads(SAVED.read_text(encoding="utf-8"))
-        return pd.DataFrame(d["rows"]), d["secs"], f"{d['summary']} · ran {d['ran_utc']}"
-    except (OSError, ValueError, KeyError):
-        return None
-
-
 def render():
     st.subheader("🧪 Tests to show the judges")
     st.caption("Part A: live scenarios to demonstrate (each button loads the right setup in the 🟢 Live journey tab). "
@@ -189,10 +168,12 @@ def render():
                 b.button("Load this setup", key=f"judge_sc_{i}", width="stretch", on_click=_setup, args=(sc, i))
                 if SS.get("judge_loaded") == i:
                     b.success("Loaded. Open the 🟢 Live journey tab.")
-    st.markdown("### B · Automated checks (read-only results)")
-    st.caption("Results of the last full pytest run, saved with the code (`python judge_tests.py`). "
-               "Visitors cannot start test runs from the public app.")
-    res = _saved()
+    st.markdown("### B · Automated checks (run live)")
+    st.caption("Runs the full pytest suite on this laptop, offline-safe, in about 20 seconds.")
+    if st.button("▶ Run all automated tests now", key="judge_run", type="primary"):
+        with st.spinner("Running the test suite…"):
+            SS["judge_results"] = _run_suite()
+    res = SS.get("judge_results")
     if res is None:
         return
     df, secs, summary = res
@@ -208,7 +189,3 @@ def render():
     with st.expander(f"All {len(df)} tests"):
         st.dataframe(df.sort_values(["Area", "Test"])[["Area", "What it proves", "Result", "Test", "Time (s)"]],
                      hide_index=True, width="stretch")
-
-
-if __name__ == "__main__":
-    print(save_results())

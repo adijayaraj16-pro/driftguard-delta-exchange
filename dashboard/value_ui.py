@@ -70,10 +70,10 @@ def render():
     st.caption(f"All computed live in this app from the replay above ({B('PAPER')} on {B('REAL')} prices). Change any input and they change.",
                unsafe_allow_html=True)
     fig = go.Figure(go.Bar(x=["Without DriftGuard", "With DriftGuard"], y=[e["revenue_raw"], e["revenue_man"]],
-                           marker_color=["#64748b", "#ff812f"], text=[f"{e['revenue_raw']:,.0f}", f"{e['revenue_man']:,.0f}"],
+                           marker_color=["#64748b", "#fd7d02"], text=[f"{e['revenue_raw']:,.0f}", f"{e['revenue_man']:,.0f}"],
                            textposition="outside"))
     fig.update_layout(template="plotly_dark", height=280, margin=dict(l=10, r=10, t=30, b=10), title="Delta fee revenue per year (USD)",
-                      paper_bgcolor="#1d222b", plot_bgcolor="#1d222b")
+                      paper_bgcolor="#0b1220", plot_bgcolor="#0b1220")
     st.plotly_chart(fig, width="stretch", key="val_chart")
     with st.expander("How these numbers are computed"):
         st.markdown(
