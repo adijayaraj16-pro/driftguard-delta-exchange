@@ -1,0 +1,8 @@
+.streamlit/secrets.toml
+.env
+data/*.db
+data/cache_*.json
+__pycache__/
+.pytest_cache/
+data/examples/
+data/allocation_audit.jsonl

@@ -1,0 +1,179 @@
+:root {
+    --dg-canvas: #17191f;
+    --dg-surface: #242831;
+    --dg-border: #3b4350;
+    --dg-text: #f1f3f5;
+    --dg-muted: #aeb6c2;
+    --dg-accent: #ff812f;
+}
+
+.dg-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    padding: clamp(20px, 4vw, 42px);
+    border: 1px solid var(--dg-border);
+    border-radius: 16px;
+    margin-bottom: 16px;
+    background: radial-gradient(ellipse at 90% 0%, #402b20, transparent 66%),
+        linear-gradient(135deg, #22252d, #17191f);
+}
+
+.dg-header h1 {
+    margin: 0;
+    padding: 0;
+    color: var(--dg-text);
+    font-size: clamp(2rem, 5vw, 3.25rem);
+    line-height: 1.15;
+    letter-spacing: -.02em;
+}
+
+.dg-header h1 span { color: var(--dg-accent); }
+.dg-header p { color: var(--dg-muted); }
+.dg-header .dg-header-description { margin: 10px 0 0; max-width: 42ch; }
+.dg-market {
+    margin: 0 0 12px;
+    font-size: .8125rem;
+    letter-spacing: .045em;
+    font-weight: 600;
+}
+.dg-market-summary {
+    flex: 0 0 auto;
+    padding: 16px 18px;
+    border: 1px solid #645040;
+    border-radius: 12px;
+    background: #1b1c21;
+}
+.dg-market-summary p { margin: 0; font-size: .8125rem; }
+.dg-market-summary strong {
+    display: block;
+    margin: 3px 0 9px;
+    color: var(--dg-text);
+    font-size: clamp(1.5rem, 3.2vw, 2rem);
+    line-height: 1.12;
+    font-variant-numeric: tabular-nums;
+}
+.st-key-dg_workspace [data-baseweb="tab-list"] {
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+.st-key-dg_workspace [data-baseweb="tab"] {
+    flex-shrink: 0;
+    min-height: 44px;
+    padding-inline: 12px;
+}
+.st-key-dg_workspace [data-baseweb="tab"][aria-selected="true"] {
+    background: #2c261f;
+    border-radius: 8px 8px 0 0;
+}
+.st-key-dg_market_metrics [data-testid="stMetric"] {
+    height: 100%;
+    padding: 13px 15px;
+    border: 1px solid var(--dg-border);
+    border-radius: 10px;
+    background: var(--dg-surface);
+}
+.st-key-dg_market_metrics [data-testid="stMetricValue"] { font-size: clamp(1.1rem, 2vw, 1.55rem); }
+.st-key-dg_market_chart { background: #1c2027; border-radius: 12px; }
+.dg-state,
+[data-testid="stMetricValue"] { font-variant-numeric: tabular-nums; }
+button[data-testid$="Primary"], button[data-testid$="Primary"] *,
+button[kind="primary"], button[kind="primary"] *,
+button[data-testid="stBaseButton-primary"], button[data-testid="stBaseButton-primary"] * { color: #181310 !important; }
+.stApp :is(button, a, input, select, textarea, [role="tab"]):focus-visible {
+    outline: 2px solid var(--dg-accent);
+    outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+    .dg-header { align-items: flex-start; flex-direction: column; gap: 16px; }
+    .dg-market-summary { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .dg-header *, .dg-state, .dg-badge { animation: none !important; transition: none !important; }
+}
+
+/* Responsive workspace: native Streamlit controls retain keyboard semantics. */
+:root {
+    --dg-canvas: #14171d;
+    --dg-surface: #1d222b;
+    --dg-border: #343d4a;
+}
+.stApp { background: var(--dg-canvas); }
+[data-testid="stMainBlockContainer"] {
+    max-width: 1440px;
+    padding: 2rem clamp(1rem, 3vw, 2rem) 2rem;
+}
+.dg-header {
+    background: var(--dg-surface);
+    border-radius: 10px;
+    padding: 16px 20px;
+    margin-bottom: 0;
+    gap: 16px;
+}
+.dg-header h1 { font-size: 1.75rem; line-height: 1.15; color: var(--dg-text) !important; }
+.dg-header h1 span { color: var(--dg-accent); }
+.dg-header .dg-market { margin: 4px 0 10px; font-size: .875rem; letter-spacing: 0; }
+.dg-header-copy { min-width: 0; }
+.dg-status-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.dg-header .dg-badge { font-size: .75rem; letter-spacing: 0; padding: 4px 8px; border-radius: 6px; }
+.dg-market-summary { padding: 10px 14px; background: var(--dg-canvas); border-color: var(--dg-border); }
+.dg-market-summary strong { font-size: 1.5rem; margin: 4px 0; }
+.dg-market-summary p { font-size: .75rem; }
+[data-testid="stTabs"] [data-baseweb="tab-list"] {
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    overscroll-behavior-inline: contain;
+}
+[data-testid="stTabs"] [data-baseweb="tab"] {
+    min-height: 44px;
+    flex-shrink: 0;
+    padding: 8px 12px;
+    color: var(--dg-muted);
+    white-space: nowrap;
+}
+[data-testid="stTabs"] [data-baseweb="tab"][aria-selected="true"] {
+    color: var(--dg-accent);
+    background: #30271f;
+    border-radius: 8px 8px 0 0;
+}
+[data-testid="stMetric"] {
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid var(--dg-border);
+    border-radius: 10px;
+    background: var(--dg-surface);
+    height: 100%;
+}
+[data-testid="stMetricLabel"] { color: var(--dg-muted); }
+[data-testid="stMetricLabel"] p { white-space: normal; overflow-wrap: anywhere; font-size: .82rem; }
+[data-testid="stMetricValue"] { font-size: clamp(1.15rem, 2vw, 1.5rem); }
+[data-testid="stMetricValue"] > div { overflow-wrap: anywhere; white-space: normal; }
+[data-testid="stVerticalBlockBorderWrapper"], [data-testid="stForm"] { border-color: var(--dg-border); }
+[data-testid="stDataFrame"] { max-width: 100%; min-width: 0; }
+[data-testid="stPlotlyChart"] { max-width: 100%; min-width: 0; }
+[data-testid="stMarkdownContainer"] { overflow-wrap: anywhere; }
+.st-key-dg_health_card.st-key-dg_health_card { background: var(--dg-surface); border-radius: 10px; border-color: var(--dg-border); }
+.stApp :is(button, a, input, select, textarea, [role="tab"], [tabindex="0"]):focus-visible {
+    outline: 2px solid var(--dg-accent);
+    outline-offset: 2px;
+}
+@media (max-width: 640px) {
+    [data-testid="stMainBlockContainer"] { padding: 1.75rem 1rem 1.5rem; }
+    .dg-header { padding: 14px; gap: 12px; }
+    .dg-market-summary { width: 100%; }
+    [data-testid="stMain"] [data-testid="stHorizontalBlock"] {
+        flex-direction: column;
+        gap: 8px;
+    }
+    [data-testid="stMain"] [data-testid="stColumn"] {
+        width: 100% !important; flex: 1 1 100% !important; min-width: 0;
+    }
+    [data-testid="stMain"] [data-testid="stMetricValue"] { font-size: 1.25rem; }
+    [data-testid="stTabs"] [data-baseweb="tab-list"] { padding-bottom: 4px; }
+    [data-testid="stRadio"] [role="radiogroup"] { flex-wrap: wrap; }
+    [data-testid="stMain"] [data-testid="stHorizontalBlock"] > div { min-width: 0; }
+}

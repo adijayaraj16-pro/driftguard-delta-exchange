@@ -1,0 +1,10 @@
+{
+  "unicorn": {
+    "_how_to": "Paste a published Unicorn Studio embed ID below (Unicorn Studio > Export > Embed > project ID). One ID can be used for all three effects via scene_id, or set one per effect. Leave empty to use DriftGuard's built-in WebGL effects. Variables are optional: create them in your scene with these names to let the dashboard drive colour, motion level, allocation and ripples.",
+    "scene_id": "",
+    "hero_scene_id": "",
+    "bg_scene_id": "",
+    "spiral_scene_id": "",
+    "variables": {"color": "dgStateColor", "level": "dgStateLevel", "allocation": "dgAllocation", "ripple": "dgRipple"}
+  }
+}

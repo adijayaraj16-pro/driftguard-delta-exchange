@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DriftGuard visual effects</title>
+<style>
+html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:15px/1.5 "Source Sans Pro",system-ui,sans-serif;color:#e6eef7}
+#stage{position:relative;width:100%;height:100%;overflow:hidden;border-radius:12px}
+canvas,.us{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+.static{position:absolute;inset:0;pointer-events:none}
+.k-spiral canvas{inset:auto;left:50%;top:50%;width:min(100vw,100vh);height:min(100vw,100vh);transform:translate(-50%,-50%)}
+/* fallbacks: never carry meaning, only atmosphere */
+.k-hero .static{background:radial-gradient(420px 160px at 22% 40%,rgba(253,125,2,.20),transparent 70%),radial-gradient(380px 180px at 80% 70%,rgba(45,212,191,.10),transparent 70%),#0b1220}
+.k-bg .static{background:radial-gradient(120% 90% at 85% 10%,var(--c2,rgba(45,212,191,.08)),transparent 60%),linear-gradient(160deg,#0d1628,#0b1220)}
+.k-spiral .static{background:radial-gradient(circle at 50% 50%,var(--c,#2dd4bf) 0,transparent 38%),conic-gradient(from 0deg at 50% 50%,transparent,var(--c,#2dd4bf) 25%,transparent 50%,var(--c,#2dd4bf) 75%,transparent);opacity:.55;border-radius:50%;margin:auto;width:min(100%,220px);height:min(100%,220px);top:0;bottom:0;left:0;right:0}
+.hero-text{position:relative;z-index:1;padding:22px 26px}
+.hero-text h2{margin:0 0 6px;font-size:30px;line-height:1.1;font-weight:700}
+.hero-text p{margin:0;max-width:760px;color:#b8c6d8}
+.hero-text b{color:#fd7d02}
+@media(max-width:600px){.hero-text h2{font-size:23px}.hero-text{padding:16px}}
+</style>
+</head>
+<body>
+<div id="stage" aria-hidden="true"></div>
+<script>
+{
+/* ---------- Streamlit component protocol (no build step) ---------- */
+const send = (type, data) => window.parent.postMessage(Object.assign({isStreamlitMessage: true, type}, data || {}), "*");
+const stage = document.getElementById("stage");
+let A = null, built = null, fx = null, lastRipple = null;
+const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+const coarse = matchMedia("(pointer: coarse)");
+
+window.addEventListener("message", e => {
+  const d = e.data;
+  if (!d || d.type !== "streamlit:render") return;
+  A = d.args || {};
+  if (built !== A.kind + "|" + A.effects_on + "|" + (A.unicorn && A.unicorn.scene_id || "")) build();
+  else update();
+});
+send("streamlit:componentReady", {apiVersion: 1});
+
+function setHeight(h) { send("streamlit:setFrameHeight", {height: h}); }
+
+/* ---------- build ---------- */
+function build() {
+  built = A.kind + "|" + A.effects_on + "|" + (A.unicorn && A.unicorn.scene_id || "");
+  if (fx && fx.stop) fx.stop();
+  fx = null;
+  stage.innerHTML = "";
+  document.querySelectorAll(".hero-text").forEach(n => n.remove());
+  stage.className = "k-" + A.kind;
+  setHeight(A.height || 200);
+  if (A.kind === "hero") {
+    const t = document.createElement("div");
+    t.className = "hero-text";
+    t.innerHTML = "<h2></h2><p></p>";
+    t.querySelector("h2").textContent = A.title || "";
+    t.querySelector("p").textContent = A.subtitle || "";
+    stage.parentNode.insertBefore(t, null);
+    stage.style.position = "absolute"; stage.style.inset = "0";
+    document.body.style.position = "relative";
+  }
+  const stat = document.createElement("div");
+  stat.className = "static";
+  stage.appendChild(stat);
+  update();
+  if (!A.effects_on) return;                                    // Effects off: static atmosphere only
+  const start = () => {
+    if (A.unicorn && A.unicorn.scene_id && !A.offline) tryUnicorn().catch(() => startNative());
+    else startNative();
+  };
+  // load after the essential dashboard content
+  (window.requestIdleCallback || (f => setTimeout(f, 300)))(start);
+}
+
+function startNative() {
+  const f = {hero: heroFx, bg: rippleFx, spiral: spiralFx}[A.kind];
+  try { fx = f(); } catch (err) { fx = null; }                  // no WebGL -> static fallback stays
+  if (fx) update();
+}
+
+/* ---------- Unicorn Studio (official SDK, only when a published scene ID is configured) ---------- */
+let usPromise = null;
+function loadSdk() {
+  if (window.UnicornStudio) return Promise.resolve();
+  if (usPromise) return usPromise;
+  usPromise = new Promise((ok, bad) => {
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/gh/hiunicornstudio/unicornstudio.js@v2.6.4/dist/unicornStudio.umd.js";
+    s.onload = ok; s.onerror = bad;
+    setTimeout(bad, 6000);
+    document.head.appendChild(s);
+  });
+  return usPromise;
+}
+async function tryUnicorn() {
+  await loadSdk();
+  const el = document.createElement("div");
+  el.className = "us"; el.id = "us-" + A.kind;
+  stage.appendChild(el);
+  const scene = await Promise.race([
+    window.UnicornStudio.addScene({elementId: el.id, projectId: A.unicorn.scene_id, lazyLoad: true, production: true,
+      scale: 0.75, dpi: 1.25, fps: 60, ariaLabel: "decorative animation",
+      interactivity: {mouse: {disableMobile: true}}}),
+    new Promise((_, bad) => setTimeout(() => bad(new Error("timeout")), 8000))]);
+  const io = new IntersectionObserver(es => { scene.paused = !es[0].isIntersecting || !!reduce.matches; });
+  io.observe(stage);
+  fx = {
+    kind: "unicorn",
+    set(p) {
+      const v = A.unicorn.variables || {};
+      const vars = {};
+      if (v.color) vars[v.color] = p.color;
+      if (v.level) vars[v.level] = p.level;
+      if (v.allocation) vars[v.allocation] = p.allocation;
+      if (v.ripple && p.ripple) vars[v.ripple] = (scene.getVariable && scene.getVariable(v.ripple) || 0) + 1;
+      try { scene.setVariables(vars); } catch (e) {}
+      scene.paused = !!reduce.matches;
+    },
+    stop() { io.disconnect(); scene.destroy(); }
+  };
+}
+
+/* ---------- state from dashboard (no credentials or account data ever arrive here) ---------- */
+function hexRgb(h) { h = (h || "#2dd4bf").replace("#", ""); return [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16) / 255); }
+function update() {
+  if (!A) return;
+  stage.style.setProperty("--c", A.color || "#2dd4bf");
+  stage.style.setProperty("--c2", (A.color || "#2dd4bf") + "22");
+  const ripple = A.ripple_id != null && A.ripple_id !== lastRipple && lastRipple !== null;
+  lastRipple = A.ripple_id;
+  if (fx) fx.set({color: A.color, rgb: hexRgb(A.color), level: A.level || 0, allocation: A.allocation, ripple});
+}
+
+/* ---------- tiny WebGL helper ---------- */
+const VS = "attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}";
+function glScene(frag, uni, opt) {
+  const c = document.createElement("canvas");
+  stage.appendChild(c);
+  const gl = c.getContext("webgl", {premultipliedAlpha: false, alpha: true, antialias: false});
+  if (!gl) { c.remove(); throw new Error("no webgl"); }
+  const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o);
+    if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+  const pr = gl.createProgram();
+  gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS));
+  gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, "precision mediump float;" + frag));
+  gl.linkProgram(pr); gl.useProgram(pr);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(pr, "p");
+  gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const U = {};
+  for (const n of uni) U[n] = gl.getUniformLocation(pr, n);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  let visible = true, raf = 0, dead = false;
+  const dpr = Math.min(1.5, window.devicePixelRatio || 1) * (opt.scale || 1);
+  const size = () => { c.width = Math.max(1, c.clientWidth * dpr); c.height = Math.max(1, c.clientHeight * dpr); gl.viewport(0, 0, c.width, c.height); };
+  const ro = new ResizeObserver(() => { size(); if (!loopOn()) frame(performance.now()); });
+  ro.observe(c); size();
+  const io = new IntersectionObserver(es => { visible = es[0].isIntersecting; kick(); });   // pause when offscreen
+  io.observe(c);
+  const onVis = () => kick();
+  document.addEventListener("visibilitychange", onVis);
+  const loopOn = () => visible && !document.hidden && !reduce.matches && opt.animating();
+  function frame(t) {
+    if (dead) return;
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    opt.draw(gl, U, t / 1000, c);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    raf = loopOn() ? requestAnimationFrame(frame) : 0;
+  }
+  function kick() { if (!raf && !dead) raf = requestAnimationFrame(frame); }
+  reduce.addEventListener("change", kick);
+  return {kick, stop() { dead = true; cancelAnimationFrame(raf); ro.disconnect(); io.disconnect();
+    document.removeEventListener("visibilitychange", onVis); c.remove(); }};
+}
+
+/* ---------- 1. hero: liquid glowing cursor trail ---------- */
+function heroFx() {
+  const N = 16, pts = [];                       // trail points (x,y,age)
+  let mx = .3, my = .5, moved = 0;
+  const touch = coarse.matches;
+  const onMove = e => { const r = stage.getBoundingClientRect(); mx = (e.clientX - r.left) / r.width; my = 1 - (e.clientY - r.top) / r.height; moved = performance.now(); g.kick(); };
+  if (!touch) document.addEventListener("pointermove", onMove, {passive: true});   // native cursor untouched
+  const F = `uniform vec2 R;uniform vec3 P[16];uniform float T;uniform float S;
+  void main(){vec2 uv=gl_FragCoord.xy/R;float ar=R.x/R.y;float f=0.;vec2 gr=vec2(0.);
+   for(int i=0;i<16;i++){vec3 q=P[i];vec2 d=(uv-q.xy)*vec2(ar,1.);float w=q.z*.0045/(dot(d,d)+.0018);f+=w;gr+=-2.*d*w/(dot(d,d)+.0018);}
+   float m=smoothstep(.55,1.4,f);vec3 n=normalize(vec3(-gr*.02,1.));vec3 l=normalize(vec3(-.4,.5,.8));
+   float spec=pow(max(dot(reflect(-l,n),vec3(0,0,1)),0.),24.);float dif=max(dot(n,l),0.);
+   vec3 orange=vec3(.99,.49,.01),teal=vec3(.18,.83,.75);vec3 col=mix(teal,orange,clamp(f*.35,0.,1.))*(.35+.65*dif)+spec*.9;
+   float glow=clamp(f*.16,0.,.45);float a=max(m*.6,glow)*S;gl_FragColor=vec4(col*(m+glow),a);}`;
+  const g = glScene(F, ["R", "P", "T", "S"], {
+    animating: () => pts.some(p => p[2] > .02) || performance.now() - moved < 1200,
+    draw(gl, U, t, c) {
+      if (touch) { pts.length = 0; for (let i = 0; i < 3; i++) pts.push([.25 + i * .05, .5, .9]); }   // static glow on touch
+      else { pts.unshift([mx, my, 1]); if (pts.length > N) pts.pop(); for (const p of pts) p[2] *= .9; }
+      const arr = new Float32Array(N * 3);
+      pts.forEach((p, i) => arr.set(p, i * 3));
+      gl.uniform2f(U.R, c.width, c.height); gl.uniform3fv(U.P, arr); gl.uniform1f(U.T, t); gl.uniform1f(U.S, 1);
+    }
+  });
+  g.kick();
+  return {set() {}, stop() { document.removeEventListener("pointermove", onMove); g.stop(); }};
+}
+
+/* ---------- 2. Strategy Health card background: brief liquid ripple on alerts / allocation changes ---------- */
+function rippleFx() {
+  let col = [.18, .83, .75], r0 = -10;
+  const F = `uniform vec2 R;uniform float T;uniform float K;uniform vec3 C;
+  void main(){vec2 uv=gl_FragCoord.xy/R;float ar=R.x/R.y;vec2 p=(uv-vec2(.82,.78))*vec2(ar,1.);float d=length(p);
+   float age=T-K;float ring=0.;if(age>=0.&&age<1.6){float w=age*1.1;ring=sin((d-w)*38.)*exp(-pow((d-w)*7.,2.))*(1.-age/1.6);}
+   vec2 q=uv+normalize(p+1e-4)*ring*.02;vec3 base=mix(vec3(.051,.086,.157),vec3(.043,.071,.125),q.y);
+   float tint=.06+.10*smoothstep(.9,0.,length((q-vec2(.85,.85))*vec2(ar,1.)));
+   vec3 col=base+C*tint+C*abs(ring)*.35;gl_FragColor=vec4(col,1.);}`;
+  const g = glScene(F, ["R", "T", "K", "C"], {
+    scale: .6,
+    animating: () => performance.now() / 1000 - r0 < 1.7,
+    draw(gl, U, t, c) { gl.uniform2f(U.R, c.width, c.height); gl.uniform1f(U.T, t); gl.uniform1f(U.K, r0); gl.uniform3fv(U.C, col); }
+  });
+  g.kick();
+  return {set(p) { col = p.rgb; if (p.ripple && !reduce.matches) r0 = performance.now() / 1000; g.kick(); }, stop: g.stop};
+}
+
+/* ---------- 3. liquid-glass 3D spiral driven by health state ---------- */
+function spiralFx() {
+  let col = [.18, .83, .75], lvl = 0, mx = 0, my = 0;
+  const onMove = e => { const r = stage.getBoundingClientRect(); mx = ((e.clientX - r.left) / r.width - .5) * 2; my = ((e.clientY - r.top) / r.height - .5) * 2; g.kick(); };
+  document.addEventListener("pointermove", onMove, {passive: true});
+  const F = `uniform vec2 R;uniform float T;uniform vec3 C;uniform float L;uniform vec2 M;
+  float h(vec2 p,float t){float r=length(p);float a=atan(p.y,p.x);float arms=sin(3.*a-log(r+.02)*(5.+L*3.)+t*(.6+L*1.6)+M.x*.6);
+   float turb=L*.35*sin(9.*r-t*3.+a*2.);return (arms*.5+.5+turb*.3)*smoothstep(.92,.25,r)*smoothstep(.0,.12,r);}
+  void main(){vec2 p=(gl_FragCoord.xy-.5*R)/min(R.x,R.y)*2.2;p+=M*vec2(.08,-.08);float t=T;float e=.004;
+   float c0=h(p,t);vec3 n=normalize(vec3(c0-h(p+vec2(e,0.),t),c0-h(p+vec2(0.,e),t),e*3.));
+   vec3 l=normalize(vec3(-.5,.6,.7));float dif=max(dot(n,l),0.);float spec=pow(max(dot(reflect(-l,n),vec3(0,0,1)),0.),40.);
+   float fres=pow(1.-max(n.z,0.),2.);float r=length(p);
+   vec3 col=C*(.25+.75*dif)*c0+vec3(1.)*spec*.8+C*fres*.6;float a=clamp(c0*1.4+spec,0.,1.)*smoothstep(1.,.85,r);
+   col+=C*.25*exp(-r*r*6.);gl_FragColor=vec4(col,a);}`;
+  const g = glScene(F, ["R", "T", "C", "L", "M"], {
+    animating: () => true,
+    draw(gl, U, t, c) { gl.uniform2f(U.R, c.width, c.height); gl.uniform1f(U.T, t); gl.uniform3fv(U.C, col); gl.uniform1f(U.L, lvl); gl.uniform2f(U.M, mx, my); }
+  });
+  g.kick();
+  return {set(p) { col = p.rgb; lvl = p.level; g.kick(); }, stop() { document.removeEventListener("pointermove", onMove); g.stop(); }};
+}
+}
+</script>
+</body>
+</html>

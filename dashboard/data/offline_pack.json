@@ -1,0 +1,23 @@
+{
+  "cache_candles.json": {
+    "origin": "public",
+    "rows": 288,
+    "fetched_utc": "2026-12-11 17:15:29 UTC"
+  },
+  "cache_candles_1h.json": {
+    "origin": "public",
+    "rows": 720,
+    "fetched_utc": "2026-12-11 17:15:30 UTC"
+  },
+  "cache_product.json": {
+    "contract_value": 0.001,
+    "note": "cached (2026-12-11T17:11:18 UTC)"
+  },
+  "examples/fill_check_example.json": {
+    "data_origin": "simulated"
+  },
+  "hmm_regimes": {
+    "daily HMM (Binance + DVOL)": "2026-12-11",
+    "Delta-tick HMM": "2026-12-07"
+  }
+}
